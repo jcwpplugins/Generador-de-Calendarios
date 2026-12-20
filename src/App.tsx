@@ -1,31 +1,104 @@
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Download, ImagePlus, RotateCcw, CalendarDays, ChevronLeft, ChevronRight, Printer, Check, ArrowLeft, Plus, Trash2, Copy, LayoutTemplate, LayoutGrid, Ruler, SlidersHorizontal, Palette, Upload, FileText, Files, PenLine, ZoomIn, ZoomOut, Minus, RefreshCw, File, Droplet, Type, X, RectangleVertical } from 'lucide-react';
-import { MONTHS, WEEKDAYS, monthCells } from './calendar';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { Download, ImagePlus, Image as ImageIcon, RotateCcw, CalendarDays, ChevronLeft, ChevronRight, ChevronDown, Printer, Check, ArrowLeft, Plus, Trash2, Copy, LayoutTemplate, LayoutGrid, Ruler, SlidersHorizontal, Palette, Upload, FileText, Files, PenLine, ZoomIn, ZoomOut, Minus, RefreshCw, File, Droplet, Type, X, RectangleVertical, CaseSensitive, Layers, ArrowUp, ArrowDown, AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
+import { MONTHS, WEEKDAYS, monthCells, holidaysForMonth } from './calendar';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 type MonthDesign={color:string; image:string|null; imageX:number; imageY:number; notes:string; accent:string};
-type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;photoHeight:number; layout:'notes-grid'|'photo-header'; designs:MonthDesign[]};
+type CoverLayer={
+  id:string; type:'image'|'text'; x:number; y:number;
+  src:string|null; w:number; aspect:number; opacity:number; radius:number;
+  text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right';
+};
+type CoverDesign={background:string; layers:CoverLayer[]};
+type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;photoHeight:number; layout:'notes-grid'|'photo-header'|'photo-classic'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
+const TOTAL_ITEMS=13;
+type FontOption={id:string;label:string;category:string;body:string;heading:string};
+const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
+const FONT_OPTIONS:FontOption[]=[
+  {id:'default',label:'DM Sans + Manrope',category:'Base',body:"'DM Sans', sans-serif",heading:"Manrope, 'DM Sans', sans-serif"},
+  familyFont('Inter','Inter','Sans'),familyFont('Montserrat','Montserrat','Sans'),familyFont('Fredoka','Fredoka','Display'),familyFont('Anton SC','Anton SC','Display'),
+  familyFont('Bowlby One','Bowlby One','Display'),familyFont('Bowlby One SC','Bowlby One SC','Display'),familyFont('Cherry Bomb One','Cherry Bomb One','Display'),
+  familyFont('Chicle','Chicle','Display'),familyFont('Fruktur','Fruktur','Display'),familyFont('Kavoon','Kavoon','Display'),familyFont('Knewave','Knewave','Display'),
+  familyFont('Londrina Solid','Londrina Solid','Display'),familyFont('Luckiest Guy','Luckiest Guy','Display'),familyFont('Rubik Spray Paint','Rubik Spray Paint','Display'),
+  familyFont('Staatliches','Staatliches','Display'),familyFont('Pacifico','Pacifico','Script'),familyFont('Bellarina','Bellarina','Script'),
+  familyFont('Photograph Signature','Photograph Signature','Script'),familyFont('Amarillo','Amarillo','Script'),familyFont('Charline','Charline','Script'),
+  familyFont('Crafting','Crafting','Script'),familyFont('Times New Roman','Times New Roman','Serif'),
+];
+const fontFor=(id:string)=>FONT_OPTIONS.find(f=>f.id===id)||FONT_OPTIONS[0];
 type DesignMeta={id:string;name:string;year:number;createdAt:number;updatedAt:number};
 const SHORT_MONTHS=['Ene.','Feb.','Mar.','Abr.','May.','Jun.','Jul.','Ago.','Sep.','Oct.','Nov.','Dic.'];
+type AccentPalette={id:string;label:string;description:string;colors:string[]};
+// Cuatro paletas de 12 colores (enero → diciembre) para el acento global.
+const ACCENT_PALETTES:AccentPalette[]=[
+  {id:'pastel',label:'Pastel',description:'Tonos suaves',colors:['#7fa7c9','#d98fa3','#8fbf9f','#d9b77a','#b39ccf','#7fb8bf','#d99a7a','#9bb38a','#c79ab8','#d6a56f','#8fa9c4','#c98f8f']},
+  {id:'vivos',label:'Vivos',description:'Alta saturación',colors:['#1e88e5','#e5397a','#22a06b','#f59e0b','#7c4dff','#00a7c4','#ff6b35','#5c940d','#d81b60','#ef6c00','#3949ab','#c62828']},
+  {id:'elegantes',label:'Elegantes',description:'Profundos y sobrios',colors:['#1f4e79','#7b2d4e','#1f5c4a','#7a5410','#4a3b7c','#1f5a66','#7c3a22','#3f5a2a','#6b2f5b','#6e4a1f','#33415c','#7a2323']},
+  {id:'tierra',label:'Tierra',description:'Cálidos y naturales',colors:['#5b7a8c','#a65d57','#6f8a5e','#b0894f','#8a6f9e','#4f8a86','#b26b45','#7a8f5a','#9c5f7a','#a87b4f','#6b7a8f','#8f4b3f']},
+];
+const ACCENT_PALETTE_IDS=['manual',...ACCENT_PALETTES.map(p=>p.id)];
 const LEGACY_KEY='mundo-inicial.calendar.v1';
 const INDEX_KEY='mundo-inicial.calendar.v2.index';
 const DEFAULT_IMAGE='/image-example.png';
 const designKey=(id:string)=>`mundo-inicial.calendar.v2.design.${id}`;
-const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,photoHeight:130,layout:'notes-grid',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'}))});
+const freshCover=():CoverDesign=>({background:'#fffdf7',layers:[]});
+const freshLayer=(type:'image'|'text'):CoverLayer=>({
+  id:`l-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`,
+  type,x:50,y:50,src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
+  text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',
+});
+const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,photoHeight:130,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
+function clampNum(value:unknown,fallback:number,min:number,max:number){
+  const n=Number(value);
+  return Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;
+}
+function normalizeCover(raw:unknown):CoverDesign{
+  const base=freshCover();
+  if(!raw||typeof raw!=='object')return base;
+  const v=raw as Partial<CoverDesign>;
+  const layers:CoverLayer[]=Array.isArray(v.layers)?v.layers.filter(l=>l&&typeof l==='object').map((l,i)=>{
+    const src=l as Partial<CoverLayer>;
+    const type:'image'|'text'=src.type==='text'?'text':'image';
+    return {
+      id:typeof src.id==='string'&&src.id?src.id:`cover-${i}`,
+      type,
+      x:clampNum(src.x,50,0,100),
+      y:clampNum(src.y,50,0,100),
+      src:typeof src.src==='string'?src.src:null,
+      w:clampNum(src.w,62,5,200),
+      aspect:clampNum(src.aspect,1,.05,20),
+      opacity:clampNum(src.opacity,1,0,1),
+      radius:clampNum(src.radius,type==='image'?6:0,0,80),
+      text:typeof src.text==='string'?src.text:'Título',
+      font:typeof src.font==='string'&&FONT_OPTIONS.some(f=>f.id===src.font)?src.font:'default',
+      size:clampNum(src.size,32,6,140),
+      color:typeof src.color==='string'?src.color:'#2b3e33',
+      weight:[400,600,700,800].includes(Number(src.weight))?Number(src.weight):700,
+      align:src.align==='left'||src.align==='right'?src.align:'center' as CoverLayer['align'],
+    };
+  }):[];
+  return {background:typeof v.background==='string'?v.background:base.background,layers};
+}
+function loadImageAspect(src:string):Promise<number>{
+  return new Promise(resolve=>{const img=new window.Image();img.onload=()=>resolve(img.naturalWidth&&img.naturalHeight?img.naturalWidth/img.naturalHeight:1);img.onerror=()=>resolve(1);img.src=src});
+}
 function parseProject(raw:string|null,year:number):Project{
   try{
     const v=raw?JSON.parse(raw):null;
     if(v&&Array.isArray(v.designs)&&v.designs.length===12){
       const base=fresh(year);
-      const legacyDefault=v.layout!=='photo-header'&&Number(v.width)===100&&Number(v.height)===75&&(v.photoHeight==null||Number(v.photoHeight)===118);
+      const legacyDefault=v.layout!=='photo-header'&&v.layout!=='photo-classic'&&Number(v.width)===100&&Number(v.height)===75&&(v.photoHeight==null||Number(v.photoHeight)===118);
       return {
         ...base,
         ...v,
+        layout:(v.layout==='photo-header'||v.layout==='photo-classic')?v.layout:'notes-grid',
         width:legacyDefault?base.width:(Number.isFinite(Number(v.width))&&Number(v.width)>0?Number(v.width):base.width),
         height:legacyDefault?base.height:(Number.isFinite(Number(v.height))&&Number(v.height)>0?Number(v.height):base.height),
         photoHeight:legacyDefault?base.photoHeight:Math.max(60,Math.min(180,Number(v.photoHeight??v.designs[0]?.photoHeight??base.photoHeight))),
+        font:typeof v.font==='string'&&FONT_OPTIONS.some(f=>f.id===v.font)?v.font:base.font,
+        accentPalette:typeof v.accentPalette==='string'&&ACCENT_PALETTE_IDS.includes(v.accentPalette)?v.accentPalette:'manual',
         year,
+        cover:normalizeCover(v.cover),
         designs:v.designs.map((d:Partial<MonthDesign>,i:number)=>{
           const rawImage=d.image?.startsWith('/')?d.image:(i===0?DEFAULT_IMAGE:null);
           const merged={...base.designs[i],...d,image:rawImage==='/Enero.png'?DEFAULT_IMAGE:rawImage};
@@ -38,7 +111,8 @@ function parseProject(raw:string|null,year:number):Project{
   return fresh(year);
 }
 function serializeProject(project:Project):string{
-  return JSON.stringify({...project,designs:project.designs.map(d=>({...d,image:d.image?.startsWith('/')?d.image:null}))});
+  const cover={...project.cover,layers:project.cover.layers.map(l=>l.type==='image'?{...l,src:l.src&&(l.src.startsWith('data:')||l.src.startsWith('/'))?l.src:null}:l)};
+  return JSON.stringify({...project,cover,designs:project.designs.map(d=>({...d,image:d.image?.startsWith('/')?d.image:null}))});
 }
 function loadIndex():DesignMeta[]{
   try{
@@ -120,6 +194,16 @@ async function renderPagePng(svg:SVGSVGElement,widthMm:number,heightMm:number):P
     image.setAttribute('href',src);image.setAttribute('preserveAspectRatio','none');image.setAttribute('clip-path',`url(#${clipId})`);
     foreign.replaceWith(defs,image);
   }
+  // Cover layers use plain <image> elements; embed blob/relative sources as data URLs too.
+  for(const imageNode of Array.from(copy.querySelectorAll('image'))){
+    const href=imageNode.getAttribute('href')||imageNode.getAttribute('xlink:href');
+    if(!href||href.startsWith('data:'))continue;
+    try{
+      const absolute=href.startsWith('blob:')?href:new URL(href,window.location.href).href;
+      imageNode.setAttribute('href',await imageSrcToDataUrl(absolute));
+      imageNode.removeAttribute('xlink:href');
+    }catch{}
+  }
   const style=document.createElementNS('http://www.w3.org/2000/svg','style');
   style.textContent='.calendar-svg{width:100%;height:100%;overflow:hidden}';
   copy.insertBefore(style,copy.firstChild);
@@ -135,14 +219,91 @@ async function renderPagePng(svg:SVGSVGElement,widthMm:number,heightMm:number):P
     return new Uint8Array(await png.arrayBuffer());
   }finally{URL.revokeObjectURL(url)}
 }
+function tintHex(hex:string,strength=.16){
+  const match=/^#?([0-9a-f]{6})$/i.exec((hex||'').trim());
+  const n=match?parseInt(match[1],16):0xe0654f;
+  const channels=[n>>16&255,n>>8&255,n&255].map(v=>Math.round(v*strength+255*(1-strength)));
+  return '#'+channels.map(v=>v.toString(16).padStart(2,'0')).join('');
+}
+function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLayer}:{project:Project;cover:CoverDesign;small?:boolean;selectedLayerId?:string|null;onSelectLayer?:(id:string)=>void;onMoveLayer?:(id:string,patch:{x?:number;y?:number})=>void}){
+  const viewHeight=400*Math.max(1,project.height)/Math.max(1,project.width);
+  const font=fontFor(project.font);
+  const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
+  const svgRef=useRef<SVGSVGElement|null>(null);
+  const dragRef=useRef<{id:string;startX:number;startY:number;origX:number;origY:number}|null>(null);
+  const interactive=!!onMoveLayer;
+  const startDrag=(e:ReactPointerEvent<SVGGElement>,layer:CoverLayer)=>{
+    onSelectLayer?.(layer.id);
+    if(!onMoveLayer)return;
+    e.preventDefault();
+    dragRef.current={id:layer.id,startX:e.clientX,startY:e.clientY,origX:layer.x,origY:layer.y};
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const onPointerMove=(e:ReactPointerEvent<SVGSVGElement>)=>{
+    const drag=dragRef.current;
+    if(!drag||!onMoveLayer||!svgRef.current)return;
+    const rect=svgRef.current.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
+    const x=Math.round(Math.max(0,Math.min(100,drag.origX+(e.clientX-drag.startX)/rect.width*100))*10)/10;
+    const y=Math.round(Math.max(0,Math.min(100,drag.origY+(e.clientY-drag.startY)/rect.height*100))*10)/10;
+    onMoveLayer(drag.id,{x,y});
+  };
+  return (
+    <svg ref={svgRef} className={'calendar-svg cover-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`Portada ${project.year}`} style={interactive?{touchAction:'none'}:undefined} onPointerMove={onPointerMove} onPointerUp={()=>{dragRef.current=null}} onPointerCancel={()=>{dragRef.current=null}}>
+      <rect width="400" height={viewHeight} fill={cover.background}/>
+      {cover.layers.map((layer,index)=>{
+        const cx=layer.x/100*400,cy=layer.y/100*viewHeight;
+        const selected=interactive&&selectedLayerId===layer.id;
+        if(layer.type==='image'){
+          const w=Math.max(4,Math.min(200,layer.w))*4;
+          const aspect=Math.max(.05,layer.aspect||1);
+          const h=w/aspect,x=cx-w/2,y=cy-h/2;
+          const radius=Math.max(0,Math.min(layer.radius,Math.min(w,h)/2));
+          const clipId=`${uid}-clip-${index}`;
+          return (
+            <g key={layer.id} onPointerDown={e=>startDrag(e,layer)} style={interactive?{cursor:'grab'}:undefined}>
+              {radius>0&&<defs><clipPath id={clipId}><rect x={x} y={y} width={w} height={h} rx={radius}/></clipPath></defs>}
+              <g clipPath={radius>0?`url(#${clipId})`:undefined} opacity={layer.opacity}>
+                {layer.src
+                  ?<image href={layer.src} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice"/>
+                  :<g><rect x={x} y={y} width={w} height={h} fill="#e8edf0" stroke="#c7d2d6" strokeWidth=".7" strokeDasharray="3 2"/><text x={cx} y={cy+3} textAnchor="middle" fontFamily={font.body} fontSize="9" fill="#8a9790">Imagen</text></g>}
+              </g>
+              {selected&&<rect x={x-1.5} y={y-1.5} width={w+3} height={h+3} rx={radius+1} fill="none" stroke="#356d55" strokeWidth="1" strokeDasharray="4 3" vectorEffect="non-scaling-stroke"/>}
+            </g>
+          );
+        }
+        const lines=(layer.text||'').split('\n');
+        const layerFont=fontFor(layer.font);
+        const anchor=layer.align==='left'?'start':layer.align==='right'?'end':'middle';
+        const lineH=layer.size*1.16;
+        const firstY=cy-(lines.length-1)*lineH/2+layer.size*.34;
+        const estW=Math.max(1,...lines.map(l=>l.length))*layer.size*.56;
+        const estH=lines.length*lineH;
+        const boxX=layer.align==='left'?cx:layer.align==='right'?cx-estW:cx-estW/2;
+        return (
+          <g key={layer.id} onPointerDown={e=>startDrag(e,layer)} style={interactive?{cursor:'grab'}:undefined}>
+            <text x={cx} y={firstY} textAnchor={anchor} fontFamily={layerFont.heading} fontWeight={layer.weight} fontSize={layer.size} fill={layer.color}>
+              {lines.map((line,i)=><tspan key={i} x={cx} dy={i===0?0:lineH}>{line||' '}</tspan>)}
+            </text>
+            {selected&&<rect x={boxX-4} y={cy-estH/2-2} width={estW+8} height={estH+4} fill="none" stroke="#356d55" strokeWidth="1" strokeDasharray="4 3" vectorEffect="non-scaling-stroke"/>}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 function Calendar({project,month,design,small=false}:{project:Project;month:number;design:MonthDesign;small?:boolean}){
   const cells=monthCells(project.year,month);
+  const holidays=holidaysForMonth(month);
+  const holidayFor=(day:number)=>holidays.find(h=>h.day===day)||null;
+  const holidayFont=(colW:number,base:number,holiday:{lines:string[]})=>Math.min(base,(colW-3)/(Math.max(1,...holiday.lines.map(l=>l.length))*.56));
   const viewHeight=400*Math.max(1,project.height)/Math.max(1,project.width);
   const photoRatio=Math.max(60,Math.min(180,project.photoHeight))/300;
   const photoH=viewHeight*photoRatio;
   const accent=design.accent||'#5697d2';
-  const fontBody="'DM Sans', sans-serif";
-  const fontHeading="Manrope, 'DM Sans', sans-serif";
+  const font=fontFor(project.font);
+  const fontBody=font.body;
+  const fontHeading=font.heading;
   const photo=design.image
     ?<foreignObject x="0" y="0" width="400" height={photoH}><div style={{width:'100%',height:'100%',backgroundImage:`url("${design.image}")`,backgroundSize:'cover',backgroundPosition:`${design.imageX}% ${design.imageY}%`}}/></foreignObject>
     :<rect x="0" y="0" width="400" height={photoH} fill="#e8edf0"/>;
@@ -156,7 +317,6 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const rowGap=1.8*f;
     const rowH=(gridBottom-gridTop-(rows-1)*rowGap)/rows;
     const notesLeft=16.8, notesRight=117.6, notesTop=photoH+lower*.431;
-    const holiday=month===0?{day:1,lines:['Año','Nuevo']}:null;
     return (
       <svg className={'calendar-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
         <rect width="400" height={viewHeight} fill={design.color}/>
@@ -170,13 +330,78 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         {cells.map((day,i)=>{
           if(day===null)return null;
           const col=i%7,row=Math.floor(i/7),x=gridLeft+col*colW,y=gridTop+row*(rowH+rowGap);
-          const sunday=col===0,isHoliday=holiday?.day===day;
+          const sunday=col===0,holiday=holidayFor(day),isHoliday=!!holiday;
+          const hFont=holiday?holidayFont(colW,4.4*f,holiday):0;
           return <g key={i}>
+            {holiday&&<title>{holiday.name}</title>}
             <rect x={x} y={y} width={colW} height={rowH} fill={sunday?'#ededeb':'#ffffff'} fillOpacity={sunday?1:.72} stroke="#d7d7d3" strokeWidth="0.5"/>
             <text x={x+colW/2} y={y+rowH*.385} textAnchor="middle" fontFamily={fontBody} fontWeight={sunday||isHoliday?'500':'400'} fontSize={9.8*f} fill={sunday||isHoliday?accent:'#333'}>{day}</text>
-            {isHoliday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={y+rowH*(.76+li*.17)} textAnchor="middle" fontFamily={fontBody} fontSize={4.6*f} fill="#777">{line}</text>)}
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={y+rowH*.64+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
           </g>;
         })}
+      </svg>
+    );
+  }
+  if(project.layout==='photo-classic'){
+    const lower=viewHeight-photoH;
+    const f=Math.max(.78,Math.min(1.12,lower/249));
+    const tint=tintHex(accent,.16),softTint=tintHex(accent,.07);
+    const leftX=10,leftW=84,rightX=102,rightW=288;
+    const notesH=46*f,notesTop=viewHeight-10-notesH;
+    const mainTop=photoH+10*f,mainBottom=notesTop-9*f,mainH=mainBottom-mainTop;
+    const rows=Math.max(5,Math.ceil(cells.length/7));
+    const headH=20*f,rowH=(mainH-headH)/rows,colW=rightW/7;
+    const badgeY=mainTop+34*f,badgeH=28*f;
+    const tileH=Math.min(86*f,Math.max(52*f,mainH-72*f)),tileY=mainBottom-tileH;
+    const cx=leftX+leftW/2;
+    const monthSize=(MONTHS[month].length>8?12.2:14.5)*f;
+    const label=design.notes||'Notas:';
+    const chipW=Math.min(180*f,Math.max(34,label.length*4.6+14)*f),chipH=14*f,chipX=leftX+10,chipY=notesTop+6*f;
+    const r=6*f;
+    const headerPath=`M ${rightX} ${mainTop+headH} V ${mainTop+r} Q ${rightX} ${mainTop} ${rightX+r} ${mainTop} H ${rightX+rightW-r} Q ${rightX+rightW} ${mainTop} ${rightX+rightW} ${mainTop+r} V ${mainTop+headH} Z`;
+    const iconW=32*f,iconH=28*f,iconX=cx-iconW/2,iconY=tileY+(tileH-iconH)/2;
+    return (
+      <svg className={'calendar-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
+        <rect width="400" height={viewHeight} fill={design.color}/>
+        {photo}
+        <rect x="0" y="0" width="400" height={photoH} fill={tint} opacity={design.image?0.12:0.55}/>
+        <text x={cx} y={mainTop+17*f} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={20*f} fill={accent}>{project.year}</text>
+        <line x1={leftX+5} x2={leftX+leftW-5} y1={mainTop+26*f} y2={mainTop+26*f} stroke={accent} strokeWidth={1.5*f} strokeLinecap="round"/>
+        <rect x={leftX} y={badgeY} width={leftW} height={badgeH} rx={7*f} fill={accent}/>
+        <text x={cx} y={badgeY+badgeH*.68} textAnchor="middle" fontFamily={fontHeading} fontWeight="700" fontSize={monthSize} fill="#fff">{MONTHS[month]}</text>
+        <rect x={leftX} y={tileY} width={leftW} height={tileH} rx={8*f} fill={tint}/>
+        <g opacity="0.62">
+          <rect x={iconX} y={iconY} width={iconW} height={iconH} rx={4*f} fill="none" stroke={accent} strokeWidth={1.8*f}/>
+          <line x1={iconX} x2={iconX+iconW} y1={iconY+8*f} y2={iconY+8*f} stroke={accent} strokeWidth={1.6*f}/>
+          <line x1={iconX+iconW*.3} x2={iconX+iconW*.3} y1={iconY-2.6*f} y2={iconY+3*f} stroke={accent} strokeWidth={2*f} strokeLinecap="round"/>
+          <line x1={iconX+iconW*.7} x2={iconX+iconW*.7} y1={iconY-2.6*f} y2={iconY+3*f} stroke={accent} strokeWidth={2*f} strokeLinecap="round"/>
+          {[0,1].map(row=>[0,1,2].map(col=><rect key={`${row}-${col}`} x={iconX+iconW*.18+col*iconW*.25} y={iconY+iconH*.46+row*iconH*.2} width={4.4*f} height={3.4*f} rx={1.1*f} fill={accent}/>))}
+        </g>
+        <rect x={rightX} y={mainTop} width={rightW} height={mainH} rx={r} fill="#fff" fillOpacity="0.92" stroke="#e3e1db" strokeWidth={0.7}/>
+        {Array.from({length:rows},(_,row)=><rect key={row} x={rightX} y={mainTop+headH+row*rowH} width={colW} height={rowH} fill={softTint}/>)}
+        <path d={headerPath} fill={tint}/>
+        {WEEKDAYS.map((day,i)=><text key={day} x={rightX+(i+.5)*colW} y={mainTop+headH*.68} textAnchor="middle" fontFamily={fontBody} fontWeight="700" fontSize={8.4*f} fill={i===0?accent:'#45413e'}>{day}</text>)}
+        {Array.from({length:rows-1},(_,i)=><line key={`h${i}`} x1={rightX} x2={rightX+rightW} y1={mainTop+headH+(i+1)*rowH} y2={mainTop+headH+(i+1)*rowH} stroke="#e8e6e1" strokeWidth={0.6}/>)}
+        {Array.from({length:6},(_,i)=><line key={`v${i}`} x1={rightX+(i+1)*colW} x2={rightX+(i+1)*colW} y1={mainTop+headH} y2={mainBottom} stroke="#e8e6e1" strokeWidth={0.6}/>)}
+        <line x1={rightX} x2={rightX+rightW} y1={mainTop+headH} y2={mainTop+headH} stroke="#e0ddd6" strokeWidth={0.6}/>
+        <rect x={rightX} y={mainTop} width={rightW} height={mainH} rx={r} fill="none" stroke="#e3e1db" strokeWidth={0.7}/>
+        {cells.map((day,i)=>{
+          if(day===null)return null;
+          const col=i%7,row=Math.floor(i/7),x=rightX+(col+.5)*colW,rowTop=mainTop+headH+row*rowH;
+          const holiday=holidayFor(day),isHoliday=!!holiday;
+          const hFont=holiday?holidayFont(colW,4.2*f,holiday):0;
+          return <g key={i}>
+            {holiday&&<title>{holiday.name}</title>}
+            <text x={x} y={rowTop+rowH*(isHoliday?.4:.65)} textAnchor="middle" fontFamily={fontBody} fontWeight={col===0||isHoliday?'700':'600'} fontSize={9.4*f} fill={col===0||isHoliday?accent:'#3d3a38'}>{day}</text>
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x} y={rowTop+rowH*(rows>5?.6:.64)+li*hFont*1.08} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
+          </g>;
+        })}
+        <rect x={leftX} y={notesTop} width="380" height={notesH} rx={8*f} fill="#fff" fillOpacity="0.92" stroke="#dcdad4" strokeWidth={0.7}/>
+        <rect x={chipX} y={chipY} width={chipW} height={chipH} rx={4*f} fill={tint}/>
+        <text x={chipX+chipW/2} y={chipY+chipH*.72} textAnchor="middle" fontFamily={fontBody} fontWeight="700" fontSize={7.6*f} fill="#3d3a38">{label}</text>
+        <line x1={chipX+chipW+6*f} x2={leftX+370} y1={notesTop+13*f} y2={notesTop+13*f} stroke="#cfcdc8" strokeWidth={0.5}/>
+        <line x1={leftX+10} x2={leftX+370} y1={notesTop+25*f} y2={notesTop+25*f} stroke="#cfcdc8" strokeWidth={0.5}/>
+        <line x1={leftX+10} x2={leftX+370} y1={notesTop+37*f} y2={notesTop+37*f} stroke="#cfcdc8" strokeWidth={0.5}/>
       </svg>
     );
   }
@@ -200,12 +425,32 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         if(d===null)return null;
         const col=i%7,row=Math.floor(i/7);
         const x=panelLeft+col*panelW/7,y=panelTop+headH+row*rowH;
-        return <text key={i} x={x+panelW/14} y={y+rowH*.62} textAnchor="middle" fontFamily={fontBody} fontWeight="500" fontSize="9" fill={col===0?accent:'#445249'}>{d}</text>;
+        const holiday=holidayFor(d),isHoliday=!!holiday;
+        const hFont=holiday?holidayFont(panelW/7,4,holiday):0;
+        return <g key={i}>
+          {holiday&&<title>{holiday.name}</title>}
+          <text x={x+panelW/14} y={y+rowH*(isHoliday?.38:.62)} textAnchor="middle" fontFamily={fontBody} fontWeight={isHoliday?'700':'500'} fontSize="9" fill={col===0||isHoliday?accent:'#445249'}>{d}</text>
+          {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+panelW/14} y={y+rowH*.62+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
+        </g>;
       })}
     </svg>
   );
 }
 
+function AccentPalettePicker({value,current,onSelect}:{value:string;current:string[];onSelect:(id:string)=>void}){
+  const options=[...ACCENT_PALETTES.map(p=>({id:p.id,label:p.label,description:p.description,colors:p.colors})),{id:'manual',label:'Manual por mes',description:'Ajusta cada mes por separado',colors:current}];
+  return (
+    <div className="accent-palettes" role="radiogroup" aria-label="Paletas de color de acento">
+      {options.map(p=>(
+        <button key={p.id} type="button" role="radio" aria-checked={value===p.id} className={'accent-palette'+(value===p.id?' selected':'')+(p.id==='manual'?' accent-palette-manual':'')} onClick={()=>onSelect(p.id)}>
+          <span className="accent-palette-head"><strong>{p.label}</strong>{value===p.id&&<Check size={13}/>}</span>
+          <span className="accent-palette-desc">{p.description}</span>
+          <span className="accent-palette-swatches" aria-hidden="true">{p.colors.map((c,i)=><i key={i} style={{background:c}}/>)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 function DesignCard({meta,onOpen,onDuplicate,onDelete}:{meta:DesignMeta;onOpen:(id:string)=>void;onDuplicate:(m:DesignMeta)=>void;onDelete:(m:DesignMeta)=>void}){
   const project=useMemo(()=>parseProject(localStorage.getItem(designKey(meta.id)),meta.year),[meta.id,meta.year,meta.updatedAt]);
   const [image,setImage]=useState<string|null>(null);
@@ -249,8 +494,11 @@ export default function App(){
   const [zoom,setZoom]=useState(1);
   const [saved,setSaved]=useState(false);
   const [selectedPage,setSelectedPage]=useState<number|null>(null);
-  const [tool,setTool]=useState<'photo'|'color'|'notes'|'accent'|null>(null);
-  const [headerTool,setHeaderTool]=useState<'layout'|'orientation'|'size'|'grid'|'page'|null>(null);
+  const [selectedLayerId,setSelectedLayerId]=useState<string|null>(null);
+  const [tool,setTool]=useState<'photo'|'color'|'notes'|'accent'|'layers'|null>(null);
+  const [headerTool,setHeaderTool]=useState<'font'|'layout'|'orientation'|'size'|'grid'|'page'|'accent'|null>(null);
+  const projectRef=useRef<Project|null>(null);
+  projectRef.current=project;
   const [newYear,setNewYear]=useState(()=>new Date().getFullYear());
   const [newName,setNewName]=useState(()=>`Calendario ${new Date().getFullYear()}`);
 
@@ -274,6 +522,16 @@ export default function App(){
       if(!alive)return;
       setProject(p=>p?{...p,designs:p.designs.map((design,i)=>images[i]?{...design,image:URL.createObjectURL(images[i]!)}:design)}:p);
     });
+    const coverIds=(projectRef.current?.cover.layers||[]).filter(l=>l.type==='image'&&!l.src).map(l=>l.id);
+    if(coverIds.length){
+      Promise.all(coverIds.map(layerId=>idbGet(`${id}-cover-${layerId}`).catch(()=>null))).then(blobs=>{
+        if(!alive)return;
+        const urls=new Map<string,string>();
+        coverIds.forEach((layerId,i)=>{if(blobs[i])urls.set(layerId,URL.createObjectURL(blobs[i]!))});
+        if(!urls.size)return;
+        setProject(p=>p?{...p,cover:{...p.cover,layers:p.cover.layers.map(l=>urls.has(l.id)?{...l,src:urls.get(l.id)!}:l)}}:p);
+      });
+    }
     return()=>{alive=false};
   },[activeId,view]);
 
@@ -322,6 +580,7 @@ export default function App(){
     setActiveId(null);
     setProject(null);
     setSelectedPage(null);
+    setSelectedLayerId(null);
     setTool(null);
     setHeaderTool(null);
     setActive(0);
@@ -338,6 +597,7 @@ export default function App(){
     setActive(0);
     setZoom(1);
     setSelectedPage(null);
+    setSelectedLayerId(null);
     setTool(null);
     setHeaderTool(null);
     setSaved(false);
@@ -373,6 +633,7 @@ export default function App(){
     setActive(0);
     setZoom(1);
     setSelectedPage(null);
+    setSelectedLayerId(null);
     setTool(null);
     setHeaderTool(null);
     setSaved(true);
@@ -388,16 +649,22 @@ export default function App(){
       for(let i=0;i<12;i++){
         try{const blob=await idbGet(`${meta.id}-${i}`);if(blob)await idbPut(`${id}-${i}`,blob)}catch{}
       }
+      for(const layer of p.cover.layers){
+        if(layer.type!=='image')continue;
+        try{const blob=await idbGet(`${meta.id}-cover-${layer.id}`);if(blob)await idbPut(`${id}-cover-${layer.id}`,blob)}catch{}
+      }
       setIndex(prev=>{const next=[copy,...prev];saveIndex(next);return next});
     }catch{alert('No se pudo duplicar el diseño.')}
   }
 
   async function deleteDesign(meta:DesignMeta){
     if(!window.confirm(`¿Eliminar el diseño "${meta.name}"? Esta acción no se puede deshacer.`))return;
+    const p=parseProject(localStorage.getItem(designKey(meta.id)),meta.year);
     const next=index.filter(m=>m.id!==meta.id);
     try{saveIndex(next);localStorage.removeItem(designKey(meta.id))}catch{}
     setIndex(next);
     for(let i=0;i<12;i++){try{await idbDelete(`${meta.id}-${i}`)}catch{}}
+    for(const layer of p.cover.layers){if(layer.type==='image'){try{await idbDelete(`${meta.id}-cover-${layer.id}`)}catch{}}}
   }
 
   if(!ready)return <div className="app-shell"><header className="topbar"><div className="brand"><div className="brand-icon"><CalendarDays size={21}/></div><div><strong>Mundo Inicial</strong><span>Generador de calendarios</span></div></div></header><main><div className="home-loading">Cargando diseños…</div></main></div>;
@@ -438,8 +705,23 @@ export default function App(){
     );
   }
 
-  const d=project.designs[active];
+  const isCover=active===-1;
+  const previewMonth=isCover?0:active;
+  const d=project.designs[previewMonth]||project.designs[0];
+  const selectedLayer=project.cover.layers.find(l=>l.id===selectedLayerId)||null;
   const previewWidth=Math.min(560,480*Math.max(1,project.width)/Math.max(1,project.height));
+
+  function selectActive(next:number){
+    setActive(next);
+    if(next===-1){
+      const layers=project?.cover.layers||[];
+      setSelectedLayerId(layers.length?layers[layers.length-1].id:null);
+      setTool(t=>(t==='layers'||t==='color')?t:'layers');
+    }else{
+      setSelectedLayerId(null);
+      setTool(t=>t==='layers'?null:t);
+    }
+  }
 
   function update<K extends keyof Project>(key:K,value:Project[K]){
     if(key==='year'){
@@ -452,11 +734,89 @@ export default function App(){
   }
 
   function updateMonth(patch:Partial<MonthDesign>){
-    setProject(p=>p?{...p,designs:p.designs.map((x,i)=>i===active?{...x,...patch}:x)}:p);
+    if(active<0)return;
+    setProject(p=>p?{...p,accentPalette:patch.accent!==undefined?'manual':p.accentPalette,designs:p.designs.map((x,i)=>i===active?{...x,...patch}:x)}:p);
+  }
+
+  function applyAccentPalette(id:string){
+    if(id==='manual'){update('accentPalette','manual');return}
+    const palette=ACCENT_PALETTES.find(p=>p.id===id);
+    if(!palette)return;
+    setProject(p=>p?{...p,accentPalette:palette.id,designs:p.designs.map((d,i)=>({...d,accent:palette.colors[i]}))}:p);
+  }
+
+  function updateCover(patch:Partial<CoverDesign>){
+    setProject(p=>p?{...p,cover:{...p.cover,...patch}}:p);
+  }
+
+  function updateLayer(id:string,patch:Partial<CoverLayer>){
+    setProject(p=>p?{...p,cover:{...p.cover,layers:p.cover.layers.map(l=>l.id===id?{...l,...patch}:l)}}:p);
+  }
+
+  function addTextLayer(){
+    const layer=freshLayer('text');
+    setProject(p=>p?{...p,cover:{...p.cover,layers:[...p.cover.layers,layer]}}:p);
+    setSelectedLayerId(layer.id);
+  }
+
+  async function addImageLayer(file?:File){
+    if(!file||!activeId)return;
+    if(!file.type.startsWith('image/')){alert('Selecciona un archivo de imagen.');return}
+    const layer=freshLayer('image');
+    let src:string;
+    try{await idbPut(`${activeId}-cover-${layer.id}`,file);src=URL.createObjectURL(file)}
+    catch{src=await blobToDataUrl(file)}
+    layer.src=src;layer.aspect=await loadImageAspect(src);
+    setProject(p=>p?{...p,cover:{...p.cover,layers:[...p.cover.layers,layer]}}:p);
+    setSelectedLayerId(layer.id);
+  }
+
+  async function replaceCoverImage(layerId:string,file?:File){
+    if(!file||!activeId)return;
+    if(!file.type.startsWith('image/')){alert('Selecciona un archivo de imagen.');return}
+    if(!project)return;
+    const previous=project.cover.layers.find(l=>l.id===layerId);
+    let src:string;
+    try{await idbPut(`${activeId}-cover-${layerId}`,file);src=URL.createObjectURL(file)}
+    catch{src=await blobToDataUrl(file)}
+    const aspect=await loadImageAspect(src);
+    updateLayer(layerId,{src,aspect});
+    if(previous?.src?.startsWith('blob:'))URL.revokeObjectURL(previous.src);
+  }
+
+  async function deleteLayer(id:string){
+    if(!project)return;
+    const layer=project.cover.layers.find(l=>l.id===id);
+    if(!layer)return;
+    if(layer.type==='image'&&activeId){try{await idbDelete(`${activeId}-cover-${id}`)}catch{}}
+    if(layer.src?.startsWith('blob:'))URL.revokeObjectURL(layer.src);
+    const remaining=project.cover.layers.filter(l=>l.id!==id);
+    setProject(p=>p?{...p,cover:{...p.cover,layers:remaining}}:p);
+    if(selectedLayerId===id)setSelectedLayerId(remaining.length?remaining[remaining.length-1].id:null);
+  }
+
+  function moveLayer(id:string,dir:1|-1){
+    setProject(p=>{
+      if(!p)return p;
+      const layers=[...p.cover.layers],idx=layers.findIndex(l=>l.id===id),target=idx+dir;
+      if(idx<0||target<0||target>=layers.length)return p;
+      [layers[idx],layers[target]]=[layers[target],layers[idx]];
+      return {...p,cover:{...p.cover,layers}};
+    });
+  }
+
+  async function resetCover(){
+    if(!activeId||!project)return;
+    for(const layer of project.cover.layers){
+      if(layer.type==='image'){try{await idbDelete(`${activeId}-cover-${layer.id}`)}catch{}}
+      if(layer.src?.startsWith('blob:'))URL.revokeObjectURL(layer.src);
+    }
+    setProject(p=>p?{...p,cover:freshCover()}:p);
+    setSelectedLayerId(null);
   }
 
   async function upload(file?:File){
-    if(!file||!activeId)return;
+    if(!file||!activeId||active<0)return;
     if(!file.type.startsWith('image/')){alert('Selecciona un archivo de imagen.');return}
     const key=`${activeId}-${active}`;
     try{await idbPut(key,file);updateMonth({image:URL.createObjectURL(file),imageX:50,imageY:50})}
@@ -464,7 +824,7 @@ export default function App(){
   }
 
   async function resetMonth(){
-    if(!activeId||!project)return;
+    if(!activeId||!project||active<0)return;
     try{await idbDelete(`${activeId}-${active}`)}catch{}
     updateMonth(fresh(project.year).designs[active]);
   }
@@ -474,7 +834,7 @@ export default function App(){
     if(!pages.capacity){alert('El calendario no cabe en la hoja A4 con estas dimensiones. Ajusta tamaño o márgenes.');return}
     try{
       const svgs=Array.from(document.querySelectorAll<SVGSVGElement>('.print-page-svg'));
-      if(svgs.length!==Math.ceil(12/pages.capacity))throw new Error('No se encontraron todas las hojas de la vista previa.');
+      if(svgs.length!==Math.ceil(TOTAL_ITEMS/pages.capacity))throw new Error('No se encontraron todas las hojas de la vista previa.');
       const pdf=await PDFDocument.create(),mm=72/25.4;
       for(const svg of svgs){
         const png=await renderPagePng(svg,pages.pw,pages.ph),image=await pdf.embedPng(png),page=pdf.addPage([pages.pw*mm,pages.ph*mm]);
@@ -485,8 +845,8 @@ export default function App(){
     }catch(e){alert(`No se pudo generar el PDF: ${e instanceof Error?e.message:'error desconocido'}`)}
   }
 
-  const printPageSvg=(pageIndex:number,className='print-page-svg')=><svg className={className} style={className==='print-page-full'?{width:`${Math.min(window.innerWidth*.82,window.innerHeight*.76*pages.pw/pages.ph)}px`}:undefined} viewBox={`0 0 ${pages.pw} ${pages.ph}`} role="img" aria-label={`Vista completa de hoja ${pageIndex+1}`}><rect width={pages.pw} height={pages.ph} fill="#fff"/>{Array.from({length:Math.min(pages.capacity,12-pageIndex*pages.capacity)},(_,localIndex)=>{const index=pageIndex*pages.capacity+localIndex,row=Math.floor(localIndex/pages.cols),col=localIndex%pages.cols,x=project.margin+col*(project.width+project.gap),y=project.margin+row*(project.height+project.gap);return <g key={index}><svg x={x} y={y} width={project.width} height={project.height} viewBox={`0 0 400 ${400*Math.max(1,project.height)/Math.max(1,project.width)}`} preserveAspectRatio="none"><Calendar project={project} month={index} design={project.designs[index]}/></svg>{project.cut&&<rect x={x} y={y} width={project.width} height={project.height} fill="none" stroke="#aeb7ae" strokeWidth=".25" strokeDasharray="1 1"/>}</g>})}</svg>;
-  const go=(step:number)=>setActive(i=>(i+step+12)%12);
+  const printPageSvg=(pageIndex:number,className='print-page-svg')=><svg className={className} style={className==='print-page-full'?{width:`${Math.min(window.innerWidth*.82,window.innerHeight*.76*pages.pw/pages.ph)}px`}:undefined} viewBox={`0 0 ${pages.pw} ${pages.ph}`} role="img" aria-label={`Vista completa de hoja ${pageIndex+1}`}><rect width={pages.pw} height={pages.ph} fill="#fff"/>{Array.from({length:Math.min(pages.capacity,TOTAL_ITEMS-pageIndex*pages.capacity)},(_,localIndex)=>{const index=pageIndex*pages.capacity+localIndex,row=Math.floor(localIndex/pages.cols),col=localIndex%pages.cols,x=project.margin+col*(project.width+project.gap),y=project.margin+row*(project.height+project.gap);return <g key={index}><svg x={x} y={y} width={project.width} height={project.height} viewBox={`0 0 400 ${400*Math.max(1,project.height)/Math.max(1,project.width)}`} preserveAspectRatio="none">{index===0?<Cover project={project} cover={project.cover}/>:<Calendar project={project} month={index-1} design={project.designs[index-1]}/>}</svg>{project.cut&&<rect x={x} y={y} width={project.width} height={project.height} fill="none" stroke="#aeb7ae" strokeWidth=".25" strokeDasharray="1 1"/>}</g>})}</svg>;
+  const go=(step:number)=>{const next=((active+1+step+TOTAL_ITEMS)%TOTAL_ITEMS)-1;selectActive(next)};
 
   return (
     <div className="app-shell editor-shell">
@@ -494,12 +854,37 @@ export default function App(){
       <header className="topbar editor-topbar">
         <div className="brand"><div className="brand-icon"><CalendarDays size={21}/></div><div><strong>Mundo Inicial</strong><span>Generador de calendarios</span></div></div>
         <div className="topbar-pills">
-          <span className="pill"><CalendarDays size={14}/> 12 meses</span>
+          <span className="pill"><CalendarDays size={14}/> 12 meses + portada</span>
           <span className="pill"><LayoutGrid size={14}/> {pages.capacity || '—'} por hoja</span>
-          <span className="pill"><Files size={14}/> {pages.capacity?Math.ceil(12/pages.capacity):'—'} hojas A4</span>
+          <span className="pill"><Files size={14}/> {pages.capacity?Math.ceil(TOTAL_ITEMS/pages.capacity):'—'} hojas A4</span>
           <span className={'pill status'+(saved?' ok':'')}>{saved?<Check size={14}/>:<RefreshCw size={14} className="spin"/>} {saved?'Guardado':'Guardando…'}</span>
         </div>
         <div className="header-tools" role="toolbar" aria-label="Configuración general">
+          <div className="header-tool-wrap">
+            <button type="button" className={'header-tool-btn'+(headerTool==='font'?' active':'')} aria-label="Tipografía del calendario" aria-expanded={headerTool==='font'} title="Tipografía del calendario" onClick={()=>setHeaderTool(t=>t==='font'?null:'font')}><CaseSensitive size={17}/></button>
+            {headerTool==='font'&&<div className="editor-popover editor-popover-font" role="dialog" aria-label="Tipografía del calendario">
+              <div className="panel-head">
+                <div className="settings-title">
+                  <div className="settings-icon"><CaseSensitive size={18}/></div>
+                  <div>
+                    <div className="eyebrow">CONFIGURACIÓN GENERAL</div>
+                    <h3>Tipografía</h3>
+                  </div>
+                </div>
+                <button type="button" className="panel-close" aria-label="Cerrar tipografía" onClick={()=>setHeaderTool(null)}><X size={16}/></button>
+              </div>
+              <div className="font-menu font-menu-inline" role="listbox" aria-label="Fuentes disponibles">
+                {FONT_OPTIONS.map(f=>(
+                  <button key={f.id} type="button" role="option" aria-selected={project.font===f.id} className={'font-option'+(project.font===f.id?' selected':'')} onClick={()=>update('font',f.id)}>
+                    <span className="font-option-name" style={{fontFamily:f.body}}>{f.label}</span>
+                    <span className="font-option-meta">{f.category}</span>
+                    {project.font===f.id&&<span className="font-option-check"><Check size={13}/></span>}
+                  </button>
+                ))}
+              </div>
+              <p className="tool-hint">Se aplica a todos los meses y a la exportación en PDF.</p>
+            </div>}
+          </div>
           <div className="header-tool-wrap">
             <button type="button" className={'header-tool-btn'+(headerTool==='layout'?' active':'')} aria-label="Diseño del calendario" aria-expanded={headerTool==='layout'} title="Diseño del calendario" onClick={()=>setHeaderTool(t=>t==='layout'?null:'layout')}><LayoutTemplate size={17}/></button>
             {headerTool==='layout'&&<div className="editor-popover" role="dialog" aria-label="Diseño del calendario">
@@ -510,9 +895,9 @@ export default function App(){
               <div className="setting-block">
                 <div className="section-label"><LayoutTemplate size={13}/> DISEÑO DEL CALENDARIO</div>
                 <div className="layout-thumbs" role="radiogroup" aria-label="Diseño global del calendario">
-                  {([['notes-grid','Nota lateral'],['photo-header','Fotografía superior']] as const).map(([value,label])=>(
+                  {([['notes-grid','Nota lateral'],['photo-header','Fotografía superior'],['photo-classic','Clásico']] as const).map(([value,label])=>(
                     <button key={value} type="button" role="radio" aria-checked={project.layout===value} aria-label={`Diseño ${label}`} className={'layout-thumb'+(project.layout===value?' selected':'')} onClick={()=>update('layout',value)}>
-                      <span className="layout-thumb-frame" style={{aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}><Calendar project={{...project,layout:value}} month={active} design={d} small/></span>
+                      <span className="layout-thumb-frame" style={{aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}><Calendar project={{...project,layout:value}} month={previewMonth} design={d} small/></span>
                       <span className="layout-thumb-label">{label}</span>
                     </button>
                   ))}
@@ -580,6 +965,26 @@ export default function App(){
             </div>}
           </div>
           <div className="header-tool-wrap">
+            <button type="button" className={'header-tool-btn'+(headerTool==='accent'?' active':'')} aria-label="Paletas de acento" aria-expanded={headerTool==='accent'} title="Paletas de acento globales" onClick={()=>setHeaderTool(t=>t==='accent'?null:'accent')}><Droplet size={17}/></button>
+            {headerTool==='accent'&&<div className="editor-popover editor-popover-accent" role="dialog" aria-label="Paletas de acento">
+              <div className="panel-head">
+                <div className="settings-title">
+                  <div className="settings-icon"><Droplet size={18}/></div>
+                  <div>
+                    <div className="eyebrow">CONFIGURACIÓN GENERAL</div>
+                    <h3>Color de acento</h3>
+                  </div>
+                </div>
+                <button type="button" className="panel-close" aria-label="Cerrar paletas de acento" onClick={()=>setHeaderTool(null)}><X size={16}/></button>
+              </div>
+              <div className="setting-block">
+                <div className="section-label"><Palette size={13}/> PALETA GLOBAL</div>
+                <AccentPalettePicker value={project.accentPalette} current={project.designs.map(x=>x.accent)} onSelect={applyAccentPalette}/>
+                <p className="tool-hint">La paleta se aplica automáticamente a los 12 meses. También puedes editar el color de un mes desde su herramienta de acento.</p>
+              </div>
+            </div>}
+          </div>
+          <div className="header-tool-wrap">
             <button type="button" className={'header-tool-btn'+(headerTool==='page'?' active':'')} aria-label="Ajustes de página" aria-expanded={headerTool==='page'} title="Ajustes de página" onClick={()=>setHeaderTool(t=>t==='page'?null:'page')}><SlidersHorizontal size={17}/></button>
             {headerTool==='page'&&<div className="editor-popover" role="dialog" aria-label="Ajustes de página">
               <div className="panel-head">
@@ -621,32 +1026,130 @@ export default function App(){
 
       <main>
         <section className={'editor-main'+(tool?' has-panel':'')}>
-          <nav className="editor-rail" aria-label="Herramientas del mes">
-            <div className="rail-group">
-              <button type="button" className={'rail-btn'+(tool==='photo'?' active':'')} aria-label="Fotografía del mes" aria-pressed={tool==='photo'} title="Fotografía del mes" onClick={()=>setTool(t=>t==='photo'?null:'photo')}><ImagePlus size={18}/></button>
-              <button type="button" className={'rail-btn'+(tool==='color'?' active':'')} aria-label="Color de fondo" aria-pressed={tool==='color'} title="Color de fondo" onClick={()=>setTool(t=>t==='color'?null:'color')}><Palette size={18}/></button>
-              <button type="button" className={'rail-btn'+(tool==='notes'?' active':'')} aria-label="Título de notas" aria-pressed={tool==='notes'} title="Título de notas" onClick={()=>setTool(t=>t==='notes'?null:'notes')}><Type size={18}/></button>
-              <button type="button" className={'rail-btn'+(tool==='accent'?' active':'')} aria-label="Color de acento" aria-pressed={tool==='accent'} title="Color de acento" onClick={()=>setTool(t=>t==='accent'?null:'accent')}><Droplet size={18}/></button>
-            </div>
-            <span className="rail-divider"/>
-            <button type="button" className="rail-btn danger" aria-label="Restablecer este mes" title="Restablecer este mes" onClick={resetMonth}><RotateCcw size={18}/></button>
+          <nav className="editor-rail" aria-label={isCover?'Herramientas de la portada':'Herramientas del mes'}>
+            {isCover?<>
+              <div className="rail-group">
+                <button type="button" className={'rail-btn'+(tool==='layers'?' active':'')} aria-label="Capas de la portada" aria-pressed={tool==='layers'} title="Capas de la portada" onClick={()=>setTool(t=>t==='layers'?null:'layers')}><Layers size={18}/></button>
+                <button type="button" className={'rail-btn'+(tool==='color'?' active':'')} aria-label="Fondo de la portada" aria-pressed={tool==='color'} title="Fondo de la portada" onClick={()=>setTool(t=>t==='color'?null:'color')}><Palette size={18}/></button>
+              </div>
+              <span className="rail-divider"/>
+              <button type="button" className="rail-btn danger" aria-label="Restablecer portada" title="Restablecer portada" onClick={resetCover}><RotateCcw size={18}/></button>
+            </>:<>
+              <div className="rail-group">
+                <button type="button" className={'rail-btn'+(tool==='photo'?' active':'')} aria-label="Fotografía del mes" aria-pressed={tool==='photo'} title="Fotografía del mes" onClick={()=>setTool(t=>t==='photo'?null:'photo')}><ImagePlus size={18}/></button>
+                <button type="button" className={'rail-btn'+(tool==='color'?' active':'')} aria-label="Color de fondo" aria-pressed={tool==='color'} title="Color de fondo" onClick={()=>setTool(t=>t==='color'?null:'color')}><Palette size={18}/></button>
+                <button type="button" className={'rail-btn'+(tool==='notes'?' active':'')} aria-label="Título de notas" aria-pressed={tool==='notes'} title="Título de notas" onClick={()=>setTool(t=>t==='notes'?null:'notes')}><Type size={18}/></button>
+                <button type="button" className={'rail-btn'+(tool==='accent'?' active':'')} aria-label="Color de acento" aria-pressed={tool==='accent'} title="Color de acento" onClick={()=>setTool(t=>t==='accent'?null:'accent')}><Droplet size={18}/></button>
+              </div>
+              <span className="rail-divider"/>
+              <button type="button" className="rail-btn danger" aria-label="Restablecer este mes" title="Restablecer este mes" onClick={resetMonth}><RotateCcw size={18}/></button>
+            </>}
           </nav>
 
-          {tool&&<aside className="settings editor-panel" aria-label="Opciones del mes">
+          {tool&&<aside className="settings editor-panel" aria-label={isCover?'Opciones de la portada':'Opciones del mes'}>
             <div className="panel-head">
               <div className="settings-title">
                 <div className="settings-icon">
-                  {tool==='photo'?<ImagePlus size={18}/>:tool==='color'?<Palette size={18}/>:tool==='notes'?<Type size={18}/>:<Droplet size={18}/>}
+                  {tool==='layers'?<Layers size={18}/>:tool==='photo'?<ImagePlus size={18}/>:tool==='color'?<Palette size={18}/>:tool==='notes'?<Type size={18}/>:<Droplet size={18}/>}
                 </div>
                 <div>
-                  <div className="eyebrow">MES {String(active+1).padStart(2,'0')} · {project.year}</div>
-                  <h3>{tool==='photo'?'Fotografía':tool==='color'?'Color de fondo':tool==='notes'?'Notas del mes':'Color de acento'}</h3>
+                  <div className="eyebrow">{isCover?`PORTADA · ${project.year}`:`MES ${String(active+1).padStart(2,'0')} · ${project.year}`}</div>
+                  <h3>{isCover?(tool==='layers'?'Capas de la portada':'Fondo de la portada'):tool==='photo'?'Fotografía':tool==='color'?'Color de fondo':tool==='notes'?'Notas del mes':'Color de acento'}</h3>
                 </div>
               </div>
               <button type="button" className="panel-close" aria-label="Cerrar opciones" onClick={()=>setTool(null)}><X size={16}/></button>
             </div>
 
-            {tool==='photo'&&<div className="setting-block">
+            {tool==='layers'&&isCover&&<div className="setting-block cover-layers-panel">
+              <div className="section-label"><Layers size={13}/> CAPAS DE LA PORTADA</div>
+              <div className="cover-add-row">
+                <label className="upload-box">
+                  <input type="file" accept="image/*" onChange={e=>{void addImageLayer(e.target.files?.[0]);e.target.value=''}}/>
+                  <ImagePlus size={15}/><span>Agregar imagen</span>
+                </label>
+                <button type="button" className="cover-add-text" onClick={addTextLayer}><Type size={15}/> Agregar texto</button>
+              </div>
+              {project.cover.layers.length===0
+                ?<p className="tool-hint">Agrega imágenes y textos. Puedes superponerlos en cualquier orden y arrastrarlos directamente sobre la portada.</p>
+                :<div className="cover-layer-list">
+                  {[...project.cover.layers].reverse().map(layer=>(
+                    <div key={layer.id} className={'cover-layer-item'+(selectedLayerId===layer.id?' selected':'')}>
+                      <button type="button" className="cover-layer-pick" onClick={()=>setSelectedLayerId(layer.id)}>
+                        <span className="cover-layer-badge">{layer.type==='image'?<ImageIcon size={14}/>:<Type size={14}/>}</span>
+                        <span className="cover-layer-name">{layer.type==='image'?'Imagen':((layer.text||'').split('\n')[0]||'Texto')}</span>
+                      </button>
+                      <div className="cover-layer-actions">
+                        <button type="button" aria-label="Subir capa" title="Subir capa" onClick={()=>moveLayer(layer.id,1)}><ArrowUp size={13}/></button>
+                        <button type="button" aria-label="Bajar capa" title="Bajar capa" onClick={()=>moveLayer(layer.id,-1)}><ArrowDown size={13}/></button>
+                        <button type="button" aria-label="Eliminar capa" title="Eliminar capa" className="cover-layer-delete" onClick={()=>deleteLayer(layer.id)}><Trash2 size={13}/></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>}
+              {selectedLayer&&<div className="cover-layer-props">
+                {selectedLayer.type==='image'?<>
+                  <label className="upload-box">
+                    <input type="file" accept="image/*" onChange={e=>{void replaceCoverImage(selectedLayer.id,e.target.files?.[0]);e.target.value=''}}/>
+                    <Upload size={15}/><span>Cambiar imagen</span>
+                  </label>
+                  <label className="cover-slider"><span>Ancho <strong>{Math.round(selectedLayer.w)}%</strong></span><input type="range" min="5" max="160" value={selectedLayer.w} onChange={e=>updateLayer(selectedLayer.id,{w:Number(e.target.value)})}/></label>
+                  <label className="cover-slider"><span>Opacidad <strong>{Math.round(selectedLayer.opacity*100)}%</strong></span><input type="range" min="0.05" max="1" step="0.05" value={selectedLayer.opacity} onChange={e=>updateLayer(selectedLayer.id,{opacity:Number(e.target.value)})}/></label>
+                  <label className="cover-slider"><span>Bordes redondeados <strong>{Math.round(selectedLayer.radius)}</strong></span><input type="range" min="0" max="60" value={selectedLayer.radius} onChange={e=>updateLayer(selectedLayer.id,{radius:Number(e.target.value)})}/></label>
+                </>:<>
+                  <label className="field-label">TEXTO
+                    <textarea className="cover-text-input" rows={2} value={selectedLayer.text} onChange={e=>updateLayer(selectedLayer.id,{text:e.target.value})}/>
+                  </label>
+                  <label className="cover-font-field">
+                    <span className="cover-mini-label">FUENTE</span>
+                    <span className="cover-select-wrap">
+                      <select className="cover-font-select" aria-label="Fuente del texto" value={selectedLayer.font} style={{fontFamily:fontFor(selectedLayer.font).body}} onChange={e=>updateLayer(selectedLayer.id,{font:e.target.value})}>
+                        {FONT_OPTIONS.map(f=><option key={f.id} value={f.id} style={{fontFamily:f.body}}>{f.label}</option>)}
+                      </select>
+                      <ChevronDown size={14}/>
+                    </span>
+                  </label>
+                  <label className="cover-slider"><span>Tamaño <strong>{Math.round(selectedLayer.size)}</strong></span><input type="range" min="8" max="100" value={selectedLayer.size} onChange={e=>updateLayer(selectedLayer.id,{size:Number(e.target.value)})}/></label>
+                  <div className="cover-mini-label">GROSOR</div>
+                  <div className="cover-weight-row">
+                    {([400,600,700,800] as const).map(w=><button key={w} type="button" className={selectedLayer.weight===w?'on':''} onClick={()=>updateLayer(selectedLayer.id,{weight:w})}>{w===400?'Normal':w===600?'Medio':w===700?'Negrita':'Extra'}</button>)}
+                  </div>
+                  <div className="cover-props-row">
+                    <div>
+                      <div className="cover-mini-label">ALINEACIÓN</div>
+                      <div className="cover-align-row">
+                        {([['left',AlignLeft],['center',AlignCenter],['right',AlignRight]] as const).map(([a,Icon])=>(
+                          <button key={a} type="button" aria-label={`Alinear ${a==='left'?'izquierda':a==='center'?'centro':'derecha'}`} className={selectedLayer.align===a?'on':''} onClick={()=>updateLayer(selectedLayer.id,{align:a})}><Icon size={14}/></button>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="cover-color-field">COLOR
+                      <div className="accent-input"><input type="color" value={selectedLayer.color} onChange={e=>updateLayer(selectedLayer.id,{color:e.target.value})}/><span>{selectedLayer.color.toUpperCase()}</span></div>
+                    </label>
+                  </div>
+                </>}
+                <div className="cover-xy">
+                  <label className="cover-slider"><span>Posición X <strong>{Math.round(selectedLayer.x)}%</strong></span><input type="range" min="0" max="100" step="0.5" value={selectedLayer.x} onChange={e=>updateLayer(selectedLayer.id,{x:Number(e.target.value)})}/></label>
+                  <label className="cover-slider"><span>Posición Y <strong>{Math.round(selectedLayer.y)}%</strong></span><input type="range" min="0" max="100" step="0.5" value={selectedLayer.y} onChange={e=>updateLayer(selectedLayer.id,{y:Number(e.target.value)})}/></label>
+                </div>
+              </div>}
+              <p className="tool-hint">Arrastra las capas directamente sobre la portada para moverlas.</p>
+            </div>}
+
+            {tool==='color'&&isCover&&<div className="setting-block">
+              <div className="section-label"><Palette size={13}/> COLOR DE FONDO DE LA PORTADA</div>
+              <div className="color-row panel-color-row">
+                <label>Elige un color</label>
+                <div className="color-picks">
+                  {['#fffdf7','#f8e7e1','#e5eef0','#edf1df','#f4eee2'].map(c=><button key={c} type="button" aria-label={`Color ${c}`} className={project.cover.background===c?'selected':''} style={{background:c}} onClick={()=>updateCover({background:c})}/>)}
+                </div>
+              </div>
+              <label className="field-label">COLOR PERSONALIZADO
+                <div className="accent-input"><input aria-label="Color de fondo de la portada" type="color" value={project.cover.background} onChange={e=>updateCover({background:e.target.value})}/><span>{project.cover.background.toUpperCase()}</span></div>
+              </label>
+              <p className="tool-hint">Se usa como fondo de la portada, debajo de las capas.</p>
+            </div>}
+
+            {tool==='photo'&&!isCover&&<div className="setting-block">
               <div className="section-label"><ImagePlus size={13}/> FOTOGRAFÍA DE {MONTHS[active].toUpperCase()}</div>
               <label className="upload-box">
                 <input type="file" accept="image/*" onChange={e=>upload(e.target.files?.[0])}/>
@@ -659,7 +1162,7 @@ export default function App(){
               <p className="tool-hint">La fotografía y su posición se aplican solo a {MONTHS[active]}.</p>
             </div>}
 
-            {tool==='color'&&<div className="setting-block">
+            {tool==='color'&&!isCover&&<div className="setting-block">
               <div className="section-label"><Palette size={13}/> COLOR DE FONDO DEL MES</div>
               <div className="color-row panel-color-row">
                 <label>Elige un color</label>
@@ -673,34 +1176,44 @@ export default function App(){
               <p className="tool-hint">Se aplica al fondo de {MONTHS[active]} cuando no hay fotografía encima.</p>
             </div>}
 
-            {tool==='notes'&&<div className="setting-block">
+            {tool==='notes'&&!isCover&&<div className="setting-block">
               <div className="section-label"><Type size={13}/> TÍTULO DEL ÁREA DE NOTAS</div>
               <label className="field-label">TÍTULO DEL ÁREA DE NOTAS<input value={d.notes} onChange={e=>updateMonth({notes:e.target.value})}/></label>
-              <p className="tool-hint">Las fechas y los días festivos se actualizan automáticamente al cambiar el año.</p>
+              <p className="tool-hint">Incluye los feriados fijos del Perú; las fechas se actualizan automáticamente al cambiar el año.</p>
             </div>}
 
-            {tool==='accent'&&<div className="setting-block">
-              <div className="section-label"><Droplet size={13}/> COLOR DE ACENTO DEL MES</div>
-              <label className="field-label">COLOR DE ACENTO
-                <div className="accent-input"><input type="color" value={d.accent} onChange={e=>updateMonth({accent:e.target.value})}/><span>{d.accent.toUpperCase()}</span></div>
-              </label>
-              <p className="tool-hint">Se usa en los detalles decorativos de {MONTHS[active]}.</p>
+            {tool==='accent'&&!isCover&&<div className="setting-block">
+              <div className="section-label"><Palette size={13}/> PALETA GLOBAL DE ACENTO</div>
+              <AccentPalettePicker value={project.accentPalette} current={project.designs.map(x=>x.accent)} onSelect={applyAccentPalette}/>
+              <p className="tool-hint">Elige una paleta para aplicarla automáticamente a los 12 meses, o usa «Manual por mes» para elegir cada color.</p>
+              <div className="accent-month-block">
+                <div className="section-label"><Droplet size={13}/> COLOR DE ACENTO DE {MONTHS[active].toUpperCase()}</div>
+                <label className="field-label">COLOR DE ACENTO
+                  <div className="accent-input"><input type="color" value={d.accent} onChange={e=>updateMonth({accent:e.target.value})}/><span>{d.accent.toUpperCase()}</span></div>
+                </label>
+                <p className="tool-hint">Se usa en los detalles decorativos de {MONTHS[active]}. Al cambiar el color manualmente, la paleta global pasa a modo manual.</p>
+              </div>
             </div>}
           </aside>}
 
           <div className="editor-column">
             <div className="canvas-card">
               <div className="canvas-head">
-                <div><div className="eyebrow">EDITANDO MES {String(active+1).padStart(2,'0')} DE 12</div><h2>{MONTHS[active]} <span>{project.year}</span></h2></div>
+                <div><div className="eyebrow">{isCover?'EDITANDO PORTADA':`EDITANDO MES ${String(active+1).padStart(2,'0')} DE 12`}</div><h2>{isCover?'Portada':MONTHS[active]} <span>{project.year}</span></h2></div>
                 <div className="month-arrows">
                   <button type="button" aria-label="Mes anterior" onClick={()=>go(-1)}><ChevronLeft size={17}/></button>
                   <button type="button" aria-label="Mes siguiente" onClick={()=>go(1)}><ChevronRight size={17}/></button>
                 </div>
               </div>
 
-              <div className="month-strip" role="tablist" aria-label="Meses del calendario">
+              <div className="month-strip" role="tablist" aria-label="Portada y meses del calendario">
+                <button type="button" role="tab" aria-selected={isCover} aria-label={`Portada ${project.year}`} className={'month-chip month-chip-cover'+(isCover?' active':'')} onClick={()=>selectActive(-1)}>
+                  <span className="month-chip-num">00</span>
+                  <span className="month-chip-name">Portada</span>
+                  <i style={{background:'#356d55'}}/>
+                </button>
                 {MONTHS.map((name,i)=>(
-                  <button key={name} type="button" role="tab" aria-selected={active===i} aria-label={`${name} ${project.year}`} className={'month-chip'+(active===i?' active':'')} onClick={()=>setActive(i)}>
+                  <button key={name} type="button" role="tab" aria-selected={active===i} aria-label={`${name} ${project.year}`} className={'month-chip'+(active===i?' active':'')} onClick={()=>selectActive(i)}>
                     <span className="month-chip-num">{String(i+1).padStart(2,'0')}</span>
                     <span className="month-chip-name">{SHORT_MONTHS[i]}</span>
                     <i style={{background:project.designs[i].accent}}/>
@@ -709,7 +1222,11 @@ export default function App(){
               </div>
 
               <div className="preview-stage">
-                <div className="preview-card" style={{width:`${Math.round(previewWidth*zoom)}px`,aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}><Calendar project={project} month={active} design={d}/></div>
+                <div className="preview-card" style={{width:`${Math.round(previewWidth*zoom)}px`,aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}>
+                  {isCover
+                    ?<Cover project={project} cover={project.cover} selectedLayerId={selectedLayerId} onSelectLayer={setSelectedLayerId} onMoveLayer={(id,patch)=>updateLayer(id,patch)}/>
+                    :<Calendar project={project} month={active} design={d}/>}
+                </div>
                 <div className="zoom-control">
                   <button type="button" aria-label="Alejar vista" onClick={()=>setZoom(z=>Math.max(.7,Math.round((z-.1)*10)/10))}><ZoomOut size={14}/></button>
                   <span>{Math.round(zoom*100)}%</span>
@@ -722,7 +1239,7 @@ export default function App(){
                   <span><Ruler size={13}/> {project.width} × {project.height} mm</span>
                   <span><FileText size={13}/> A4 {project.orientation==='portrait'?'vertical':'horizontal'}</span>
                 </div>
-                <button type="button" className="subtle" onClick={resetMonth}><RotateCcw size={14}/> Restablecer este mes</button>
+                <button type="button" className="subtle" onClick={isCover?resetCover:resetMonth}><RotateCcw size={14}/> {isCover?'Restablecer portada':'Restablecer este mes'}</button>
               </div>
             </div>
           </div>
@@ -731,14 +1248,14 @@ export default function App(){
         <section className="all-pages">
           <div className="all-pages-head">
             <div><div className="eyebrow">VISTA DE IMPRESIÓN</div><h2>Todas las hojas</h2><p>Revisa cómo quedará el calendario completo al imprimir.</p></div>
-            <span>{pages.capacity?Math.ceil(12/pages.capacity):0} hojas A4</span>
+            <span>{pages.capacity?Math.ceil(TOTAL_ITEMS/pages.capacity):0} hojas A4</span>
           </div>
           <div className="page-gallery">
-            {pages.capacity>0&&Array.from({length:Math.ceil(12/pages.capacity)},(_,pageIndex)=>(
+            {pages.capacity>0&&Array.from({length:Math.ceil(TOTAL_ITEMS/pages.capacity)},(_,pageIndex)=>(
               <article className="page-card" key={pageIndex} role="button" tabIndex={0} aria-label={`Abrir vista completa de hoja ${pageIndex+1}`} onClick={()=>setSelectedPage(pageIndex)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelectedPage(pageIndex)}}}>
                 <div className="page-card-top"><strong>Hoja {String(pageIndex+1).padStart(2,'0')}</strong><span>{project.orientation==='portrait'?'Vertical':'Horizontal'} · A4</span></div>
                 {printPageSvg(pageIndex)}
-                <div className="page-months">{Array.from({length:Math.min(pages.capacity,12-pageIndex*pages.capacity)},(_,i)=><span key={i}>{MONTHS[pageIndex*pages.capacity+i]}</span>)}</div>
+                <div className="page-months">{Array.from({length:Math.min(pages.capacity,TOTAL_ITEMS-pageIndex*pages.capacity)},(_,i)=>{const index=pageIndex*pages.capacity+i;return <span key={i}>{index===0?'Portada':MONTHS[index-1]}</span>})}</div>
               </article>
             ))}
           </div>
