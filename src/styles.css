@@ -2858,3 +2858,27 @@ footer i {
 .accent-month-block .field-label {
   margin-top:8px
 }
+.cover-bg-remove {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  width:100%;
+  height:32px;
+  margin-top:6px;
+  border:1px solid #f0d6cf;
+  border-radius:7px;
+  background:#fbf2ef;
+  color:#9b4a37;
+  font:600 10px 'DM Sans';
+  cursor:pointer;
+  transition:background .15s
+}
+.cover-bg-remove:hover {
+  background:#f6dfd8
+}
+.cover-color-sub {
+  margin-top:14px;
+  padding-top:12px;
+  border-top:1px solid #f0f2ed
+}

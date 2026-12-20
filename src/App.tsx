@@ -7,9 +7,9 @@ type MonthDesign={color:string; image:string|null; imageX:number; imageY:number;
 type CoverLayer={
   id:string; type:'image'|'text'; x:number; y:number;
   src:string|null; w:number; aspect:number; opacity:number; radius:number;
-  text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right';
+  text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
-type CoverDesign={background:string; layers:CoverLayer[]};
+type CoverDesign={background:string; image:string|null; layers:CoverLayer[]};
 type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;photoHeight:number; layout:'notes-grid'|'photo-header'|'photo-classic'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
@@ -40,17 +40,36 @@ const LEGACY_KEY='mundo-inicial.calendar.v1';
 const INDEX_KEY='mundo-inicial.calendar.v2.index';
 const DEFAULT_IMAGE='/image-example.png';
 const designKey=(id:string)=>`mundo-inicial.calendar.v2.design.${id}`;
-const freshCover=():CoverDesign=>({background:'#fffdf7',layers:[]});
+const freshCover=():CoverDesign=>({background:'#fffdf7',image:null,layers:[]});
 const freshLayer=(type:'image'|'text'):CoverLayer=>({
   id:`l-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`,
   type,x:50,y:50,src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
-  text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',
+  text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',rotation:0,
 });
 const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,photoHeight:130,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function clampNum(value:unknown,fallback:number,min:number,max:number){
   const n=Number(value);
   return Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;
+}
+function normalizeAngle(value:number){
+  if(!Number.isFinite(value))return 0;
+  const n=((value+180)%360+360)%360-180;
+  return Math.round(n*10)/10;
+}
+function measureTextBox(layer:CoverLayer){
+  const lines=(layer.text||'').split('\n');
+  const lineH=layer.size*1.16;
+  let width=0;
+  try{
+    const ctx=document.createElement('canvas').getContext('2d');
+    if(!ctx)throw new Error('sin canvas');
+    ctx.font=`${layer.weight} ${layer.size}px ${fontFor(layer.font).heading}`;
+    for(const line of lines)width=Math.max(width,ctx.measureText(line||' ').width);
+  }catch{
+    width=Math.max(1,...lines.map(l=>l.length))*layer.size*.56;
+  }
+  return {w:Math.max(8,width),h:Math.max(lineH,lines.length*lineH)};
 }
 function normalizeCover(raw:unknown):CoverDesign{
   const base=freshCover();
@@ -75,9 +94,10 @@ function normalizeCover(raw:unknown):CoverDesign{
       color:typeof src.color==='string'?src.color:'#2b3e33',
       weight:[400,600,700,800].includes(Number(src.weight))?Number(src.weight):700,
       align:src.align==='left'||src.align==='right'?src.align:'center' as CoverLayer['align'],
+      rotation:normalizeAngle(Number(src.rotation)),
     };
   }):[];
-  return {background:typeof v.background==='string'?v.background:base.background,layers};
+  return {background:typeof v.background==='string'?v.background:base.background,image:typeof v.image==='string'?v.image:null,layers};
 }
 function loadImageAspect(src:string):Promise<number>{
   return new Promise(resolve=>{const img=new window.Image();img.onload=()=>resolve(img.naturalWidth&&img.naturalHeight?img.naturalWidth/img.naturalHeight:1);img.onerror=()=>resolve(1);img.src=src});
@@ -111,7 +131,7 @@ function parseProject(raw:string|null,year:number):Project{
   return fresh(year);
 }
 function serializeProject(project:Project):string{
-  const cover={...project.cover,layers:project.cover.layers.map(l=>l.type==='image'?{...l,src:l.src&&(l.src.startsWith('data:')||l.src.startsWith('/'))?l.src:null}:l)};
+  const cover={...project.cover,image:project.cover.image&&(project.cover.image.startsWith('data:')||project.cover.image.startsWith('/'))?project.cover.image:null,layers:project.cover.layers.map(l=>l.type==='image'?{...l,src:l.src&&(l.src.startsWith('data:')||l.src.startsWith('/'))?l.src:null}:l)};
   return JSON.stringify({...project,cover,designs:project.designs.map(d=>({...d,image:d.image?.startsWith('/')?d.image:null}))});
 }
 function loadIndex():DesignMeta[]{
@@ -225,35 +245,107 @@ function tintHex(hex:string,strength=.16){
   const channels=[n>>16&255,n>>8&255,n&255].map(v=>Math.round(v*strength+255*(1-strength)));
   return '#'+channels.map(v=>v.toString(16).padStart(2,'0')).join('');
 }
-function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLayer}:{project:Project;cover:CoverDesign;small?:boolean;selectedLayerId?:string|null;onSelectLayer?:(id:string)=>void;onMoveLayer?:(id:string,patch:{x?:number;y?:number})=>void}){
+function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLayer}:{project:Project;cover:CoverDesign;small?:boolean;selectedLayerId?:string|null;onSelectLayer?:(id:string)=>void;onMoveLayer?:(id:string,patch:Partial<CoverLayer>)=>void}){
   const viewHeight=400*Math.max(1,project.height)/Math.max(1,project.width);
   const font=fontFor(project.font);
   const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
   const svgRef=useRef<SVGSVGElement|null>(null);
   const dragRef=useRef<{id:string;startX:number;startY:number;origX:number;origY:number}|null>(null);
+  const resizeRef=useRef<{id:string;kind:'resize'|'rotate';layerType:'image'|'text';cx:number;cy:number;cornerX:number;cornerY:number;origW:number;origSize:number;origRotation:number;startAngle:number}|null>(null);
   const interactive=!!onMoveLayer;
+  const toPoint=(e:ReactPointerEvent)=>{
+    if(!svgRef.current)return null;
+    const rect=svgRef.current.getBoundingClientRect();
+    if(!rect.width||!rect.height)return null;
+    return {x:(e.clientX-rect.left)/rect.width*400,y:(e.clientY-rect.top)/rect.height*viewHeight};
+  };
   const startDrag=(e:ReactPointerEvent<SVGGElement>,layer:CoverLayer)=>{
     onSelectLayer?.(layer.id);
     if(!onMoveLayer)return;
     e.preventDefault();
     dragRef.current={id:layer.id,startX:e.clientX,startY:e.clientY,origX:layer.x,origY:layer.y};
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    svgRef.current?.setPointerCapture?.(e.pointerId);
+  };
+  const startResize=(e:ReactPointerEvent, layer:CoverLayer, handle:'nw'|'ne'|'se'|'sw')=>{
+    e.stopPropagation();
+    e.preventDefault();
+    onSelectLayer?.(layer.id);
+    if(!onMoveLayer||!svgRef.current)return;
+    const pt=toPoint(e);
+    if(!pt)return;
+    const cx=layer.x/100*400,cy=layer.y/100*viewHeight;
+    const box=layer.type==='image'
+      ?{w:Math.max(4,Math.min(200,layer.w))*4,h:Math.max(4,Math.min(200,layer.w))*4/Math.max(.05,layer.aspect||1)}
+      :measureTextBox(layer);
+    resizeRef.current={id:layer.id,kind:'resize',layerType:layer.type,cx,cy,cornerX:(handle.includes('e')?1:-1)*box.w/2,cornerY:(handle.includes('s')?1:-1)*box.h/2,origW:layer.w,origSize:layer.size,origRotation:layer.rotation,startAngle:0};
+    svgRef.current.setPointerCapture?.(e.pointerId);
+  };
+  const startRotate=(e:ReactPointerEvent, layer:CoverLayer)=>{
+    e.stopPropagation();
+    e.preventDefault();
+    onSelectLayer?.(layer.id);
+    if(!onMoveLayer||!svgRef.current)return;
+    const pt=toPoint(e);
+    if(!pt)return;
+    const cx=layer.x/100*400,cy=layer.y/100*viewHeight;
+    resizeRef.current={id:layer.id,kind:'rotate',layerType:layer.type,cx,cy,cornerX:0,cornerY:0,origW:layer.w,origSize:layer.size,origRotation:layer.rotation,startAngle:Math.atan2(pt.y-cy,pt.x-cx)*180/Math.PI};
+    svgRef.current.setPointerCapture?.(e.pointerId);
   };
   const onPointerMove=(e:ReactPointerEvent<SVGSVGElement>)=>{
+    if(!onMoveLayer||!svgRef.current)return;
     const drag=dragRef.current;
-    if(!drag||!onMoveLayer||!svgRef.current)return;
-    const rect=svgRef.current.getBoundingClientRect();
-    if(!rect.width||!rect.height)return;
-    const x=Math.round(Math.max(0,Math.min(100,drag.origX+(e.clientX-drag.startX)/rect.width*100))*10)/10;
-    const y=Math.round(Math.max(0,Math.min(100,drag.origY+(e.clientY-drag.startY)/rect.height*100))*10)/10;
-    onMoveLayer(drag.id,{x,y});
+    if(drag){
+      const rect=svgRef.current.getBoundingClientRect();
+      if(!rect.width||!rect.height)return;
+      const x=Math.round(Math.max(0,Math.min(100,drag.origX+(e.clientX-drag.startX)/rect.width*100))*10)/10;
+      const y=Math.round(Math.max(0,Math.min(100,drag.origY+(e.clientY-drag.startY)/rect.height*100))*10)/10;
+      onMoveLayer(drag.id,{x,y});
+      return;
+    }
+    const rs=resizeRef.current;
+    if(!rs)return;
+    const pt=toPoint(e);
+    if(!pt)return;
+    if(rs.kind==='rotate'){
+      const angle=Math.atan2(pt.y-rs.cy,pt.x-rs.cx)*180/Math.PI;
+      onMoveLayer(rs.id,{rotation:normalizeAngle(rs.origRotation+angle-rs.startAngle)});
+      return;
+    }
+    const origDist=Math.hypot(rs.cornerX,rs.cornerY);
+    if(!origDist)return;
+    const scale=Math.max(.05,Math.hypot(pt.x-rs.cx,pt.y-rs.cy)/origDist);
+    if(rs.layerType==='image'){
+      onMoveLayer(rs.id,{w:Math.round(Math.max(5,Math.min(200,rs.origW*scale))*10)/10});
+    }else{
+      onMoveLayer(rs.id,{size:Math.round(Math.max(6,Math.min(140,rs.origSize*scale))*10)/10});
+    }
+  };
+  const endPointer=()=>{dragRef.current=null;resizeRef.current=null};
+  const renderSelection=(layer:CoverLayer,bx:number,by:number,bw:number,bh:number,cx:number,cy:number)=>{
+    const corners=[['nw',bx,by],['ne',bx+bw,by],['se',bx+bw,by+bh],['sw',bx,by+bh]] as const;
+    return (
+      <g className="cover-selection">
+        <rect x={bx} y={by} width={bw} height={bh} fill="none" stroke="#356d55" strokeWidth="1" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+        <line x1={cx} y1={by} x2={cx} y2={by-20} stroke="#356d55" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+        <circle cx={cx} cy={by-24} r="4.5" fill="#fff" stroke="#356d55" strokeWidth="1.2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+        <circle cx={cx} cy={by-24} r="14" fill="transparent" style={{cursor:'grab'}} onPointerDown={e=>startRotate(e,layer)}/>
+        {corners.map(([handle,hx,hy])=>(
+          <g key={handle}>
+            <rect x={hx-4.5} y={hy-4.5} width="9" height="9" fill="#fff" stroke="#356d55" strokeWidth="1.2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+            <rect x={hx-11} y={hy-11} width="22" height="22" fill="transparent" style={{cursor:handle==='nw'||handle==='se'?'nwse-resize':'nesw-resize'}} onPointerDown={e=>startResize(e,layer,handle)}/>
+          </g>
+        ))}
+      </g>
+    );
   };
   return (
-    <svg ref={svgRef} className={'calendar-svg cover-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`Portada ${project.year}`} style={interactive?{touchAction:'none'}:undefined} onPointerMove={onPointerMove} onPointerUp={()=>{dragRef.current=null}} onPointerCancel={()=>{dragRef.current=null}}>
+    <svg ref={svgRef} className={'calendar-svg cover-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`Portada ${project.year}`} style={interactive?{touchAction:'none'}:undefined} onPointerMove={onPointerMove} onPointerUp={endPointer} onPointerCancel={endPointer}>
       <rect width="400" height={viewHeight} fill={cover.background}/>
+      {cover.image&&<image href={cover.image} x="0" y="0" width="400" height={viewHeight} preserveAspectRatio="xMidYMid slice"/>}
       {cover.layers.map((layer,index)=>{
         const cx=layer.x/100*400,cy=layer.y/100*viewHeight;
         const selected=interactive&&selectedLayerId===layer.id;
+        const rotateAttr=layer.rotation?`rotate(${layer.rotation} ${cx} ${cy})`:undefined;
         if(layer.type==='image'){
           const w=Math.max(4,Math.min(200,layer.w))*4;
           const aspect=Math.max(.05,layer.aspect||1);
@@ -261,14 +353,14 @@ function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLa
           const radius=Math.max(0,Math.min(layer.radius,Math.min(w,h)/2));
           const clipId=`${uid}-clip-${index}`;
           return (
-            <g key={layer.id} onPointerDown={e=>startDrag(e,layer)} style={interactive?{cursor:'grab'}:undefined}>
+            <g key={layer.id} transform={rotateAttr} onPointerDown={e=>startDrag(e,layer)} style={interactive?{cursor:'grab'}:undefined}>
               {radius>0&&<defs><clipPath id={clipId}><rect x={x} y={y} width={w} height={h} rx={radius}/></clipPath></defs>}
               <g clipPath={radius>0?`url(#${clipId})`:undefined} opacity={layer.opacity}>
                 {layer.src
                   ?<image href={layer.src} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice"/>
                   :<g><rect x={x} y={y} width={w} height={h} fill="#e8edf0" stroke="#c7d2d6" strokeWidth=".7" strokeDasharray="3 2"/><text x={cx} y={cy+3} textAnchor="middle" fontFamily={font.body} fontSize="9" fill="#8a9790">Imagen</text></g>}
               </g>
-              {selected&&<rect x={x-1.5} y={y-1.5} width={w+3} height={h+3} rx={radius+1} fill="none" stroke="#356d55" strokeWidth="1" strokeDasharray="4 3" vectorEffect="non-scaling-stroke"/>}
+              {selected&&renderSelection(layer,x,y,w,h,cx,cy)}
             </g>
           );
         }
@@ -277,15 +369,16 @@ function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLa
         const anchor=layer.align==='left'?'start':layer.align==='right'?'end':'middle';
         const lineH=layer.size*1.16;
         const firstY=cy-(lines.length-1)*lineH/2+layer.size*.34;
-        const estW=Math.max(1,...lines.map(l=>l.length))*layer.size*.56;
-        const estH=lines.length*lineH;
-        const boxX=layer.align==='left'?cx:layer.align==='right'?cx-estW:cx-estW/2;
+        const measured=measureTextBox(layer);
+        const pad=4,bw=measured.w+pad*2,bh=measured.h+pad*2;
+        const bx=layer.align==='left'?cx-pad:layer.align==='right'?cx-measured.w-pad:cx-measured.w/2-pad;
+        const by=cy-measured.h/2-pad;
         return (
-          <g key={layer.id} onPointerDown={e=>startDrag(e,layer)} style={interactive?{cursor:'grab'}:undefined}>
+          <g key={layer.id} transform={rotateAttr} onPointerDown={e=>startDrag(e,layer)} style={interactive?{cursor:'grab'}:undefined}>
             <text x={cx} y={firstY} textAnchor={anchor} fontFamily={layerFont.heading} fontWeight={layer.weight} fontSize={layer.size} fill={layer.color}>
               {lines.map((line,i)=><tspan key={i} x={cx} dy={i===0?0:lineH}>{line||' '}</tspan>)}
             </text>
-            {selected&&<rect x={boxX-4} y={cy-estH/2-2} width={estW+8} height={estH+4} fill="none" stroke="#356d55" strokeWidth="1" strokeDasharray="4 3" vectorEffect="non-scaling-stroke"/>}
+            {selected&&renderSelection(layer,bx,by,bw,bh,cx,cy)}
           </g>
         );
       })}
@@ -522,6 +615,11 @@ export default function App(){
       if(!alive)return;
       setProject(p=>p?{...p,designs:p.designs.map((design,i)=>images[i]?{...design,image:URL.createObjectURL(images[i]!)}:design)}:p);
     });
+    idbGet(`${id}-cover-bg`).catch(()=>null).then(blob=>{
+      if(!alive||!blob)return;
+      const url=URL.createObjectURL(blob);
+      setProject(p=>p?{...p,cover:{...p.cover,image:url}}:p);
+    });
     const coverIds=(projectRef.current?.cover.layers||[]).filter(l=>l.type==='image'&&!l.src).map(l=>l.id);
     if(coverIds.length){
       Promise.all(coverIds.map(layerId=>idbGet(`${id}-cover-${layerId}`).catch(()=>null))).then(blobs=>{
@@ -649,6 +747,7 @@ export default function App(){
       for(let i=0;i<12;i++){
         try{const blob=await idbGet(`${meta.id}-${i}`);if(blob)await idbPut(`${id}-${i}`,blob)}catch{}
       }
+      try{const blob=await idbGet(`${meta.id}-cover-bg`);if(blob)await idbPut(`${id}-cover-bg`,blob)}catch{}
       for(const layer of p.cover.layers){
         if(layer.type!=='image')continue;
         try{const blob=await idbGet(`${meta.id}-cover-${layer.id}`);if(blob)await idbPut(`${id}-cover-${layer.id}`,blob)}catch{}
@@ -665,6 +764,7 @@ export default function App(){
     setIndex(next);
     for(let i=0;i<12;i++){try{await idbDelete(`${meta.id}-${i}`)}catch{}}
     for(const layer of p.cover.layers){if(layer.type==='image'){try{await idbDelete(`${meta.id}-cover-${layer.id}`)}catch{}}}
+    try{await idbDelete(`${meta.id}-cover-bg`)}catch{}
   }
 
   if(!ready)return <div className="app-shell"><header className="topbar"><div className="brand"><div className="brand-icon"><CalendarDays size={21}/></div><div><strong>Mundo Inicial</strong><span>Generador de calendarios</span></div></div></header><main><div className="home-loading">Cargando diseños…</div></main></div>;
@@ -807,12 +907,37 @@ export default function App(){
 
   async function resetCover(){
     if(!activeId||!project)return;
+    try{await idbDelete(`${activeId}-cover-bg`)}catch{}
+    if(project.cover.image?.startsWith('blob:'))URL.revokeObjectURL(project.cover.image);
     for(const layer of project.cover.layers){
       if(layer.type==='image'){try{await idbDelete(`${activeId}-cover-${layer.id}`)}catch{}}
       if(layer.src?.startsWith('blob:'))URL.revokeObjectURL(layer.src);
     }
     setProject(p=>p?{...p,cover:freshCover()}:p);
     setSelectedLayerId(null);
+  }
+
+  async function uploadCoverBackground(file?:File){
+    if(!file||!activeId)return;
+    if(!file.type.startsWith('image/')){alert('Selecciona un archivo de imagen.');return}
+    const previous=project?.cover.image;
+    let src:string;
+    try{await idbPut(`${activeId}-cover-bg`,file);src=URL.createObjectURL(file)}
+    catch{src=await blobToDataUrl(file)}
+    updateCover({image:src});
+    if(previous?.startsWith('blob:'))URL.revokeObjectURL(previous);
+  }
+
+  async function removeCoverBackground(){
+    if(!activeId||!project)return;
+    try{await idbDelete(`${activeId}-cover-bg`)}catch{}
+    if(project.cover.image?.startsWith('blob:'))URL.revokeObjectURL(project.cover.image);
+    updateCover({image:null});
+  }
+
+  function chooseCoverColor(color:string){
+    updateCover({background:color});
+    if(project?.cover.image)void removeCoverBackground();
   }
 
   async function upload(file?:File){
@@ -1127,26 +1252,34 @@ export default function App(){
                     </label>
                   </div>
                 </>}
+                <label className="cover-slider"><span>Rotación <strong>{Math.round(selectedLayer.rotation)}°</strong></span><input type="range" min="-180" max="180" value={selectedLayer.rotation} onChange={e=>updateLayer(selectedLayer.id,{rotation:Number(e.target.value)})}/></label>
                 <div className="cover-xy">
                   <label className="cover-slider"><span>Posición X <strong>{Math.round(selectedLayer.x)}%</strong></span><input type="range" min="0" max="100" step="0.5" value={selectedLayer.x} onChange={e=>updateLayer(selectedLayer.id,{x:Number(e.target.value)})}/></label>
                   <label className="cover-slider"><span>Posición Y <strong>{Math.round(selectedLayer.y)}%</strong></span><input type="range" min="0" max="100" step="0.5" value={selectedLayer.y} onChange={e=>updateLayer(selectedLayer.id,{y:Number(e.target.value)})}/></label>
                 </div>
               </div>}
-              <p className="tool-hint">Arrastra las capas directamente sobre la portada para moverlas.</p>
+              <p className="tool-hint">Arrastra las capas sobre la portada para moverlas; usa los tiradores de las esquinas para cambiar su tamaño y el círculo superior para rotarlas.</p>
             </div>}
 
             {tool==='color'&&isCover&&<div className="setting-block">
-              <div className="section-label"><Palette size={13}/> COLOR DE FONDO DE LA PORTADA</div>
+              <div className="section-label"><ImagePlus size={13}/> IMAGEN DE FONDO</div>
+              <label className="upload-box">
+                <input type="file" accept="image/*" onChange={e=>{void uploadCoverBackground(e.target.files?.[0]);e.target.value=''}}/>
+                <Upload size={16}/><span>{project.cover.image?'Cambiar imagen de fondo':'Subir imagen de fondo'}</span>
+              </label>
+              {project.cover.image&&<button type="button" className="cover-bg-remove" onClick={()=>{void removeCoverBackground()}}><Trash2 size={14}/> Quitar imagen</button>}
+              <p className="tool-hint">La imagen se ajusta para cubrir toda la portada, detrás de las capas.</p>
+              <div className="section-label cover-color-sub"><Palette size={13}/> COLOR DE FONDO</div>
               <div className="color-row panel-color-row">
                 <label>Elige un color</label>
                 <div className="color-picks">
-                  {['#fffdf7','#f8e7e1','#e5eef0','#edf1df','#f4eee2'].map(c=><button key={c} type="button" aria-label={`Color ${c}`} className={project.cover.background===c?'selected':''} style={{background:c}} onClick={()=>updateCover({background:c})}/>)}
+                  {['#fffdf7','#f8e7e1','#e5eef0','#edf1df','#f4eee2'].map(c=><button key={c} type="button" aria-label={`Color ${c}`} className={!project.cover.image&&project.cover.background===c?'selected':''} style={{background:c}} onClick={()=>chooseCoverColor(c)}/>)}
                 </div>
               </div>
               <label className="field-label">COLOR PERSONALIZADO
-                <div className="accent-input"><input aria-label="Color de fondo de la portada" type="color" value={project.cover.background} onChange={e=>updateCover({background:e.target.value})}/><span>{project.cover.background.toUpperCase()}</span></div>
+                <div className="accent-input"><input aria-label="Color de fondo de la portada" type="color" value={project.cover.background} onChange={e=>chooseCoverColor(e.target.value)}/><span>{project.cover.background.toUpperCase()}</span></div>
               </label>
-              <p className="tool-hint">Se usa como fondo de la portada, debajo de las capas.</p>
+              <p className="tool-hint">Se usa como fondo cuando no hay imagen; al elegir un color se quita la imagen de fondo.</p>
             </div>}
 
             {tool==='photo'&&!isCover&&<div className="setting-block">
