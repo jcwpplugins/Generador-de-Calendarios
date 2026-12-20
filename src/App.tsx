@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Download, ImagePlus, RotateCcw, CalendarDays, ChevronLeft, ChevronRight, Printer, Check, ArrowLeft, Plus, Trash2, Copy } from 'lucide-react';
+import { Download, ImagePlus, RotateCcw, CalendarDays, ChevronLeft, ChevronRight, Printer, Check, ArrowLeft, Plus, Trash2, Copy, LayoutTemplate, LayoutGrid, Ruler, SlidersHorizontal, Palette, Upload, FileText, Files, PenLine, ZoomIn, ZoomOut, Minus, RefreshCw, File, Droplet, Type, X, RectangleVertical } from 'lucide-react';
 import { MONTHS, WEEKDAYS, monthCells } from './calendar';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
@@ -9,8 +9,9 @@ type DesignMeta={id:string;name:string;year:number;createdAt:number;updatedAt:nu
 const SHORT_MONTHS=['Ene.','Feb.','Mar.','Abr.','May.','Jun.','Jul.','Ago.','Sep.','Oct.','Nov.','Dic.'];
 const LEGACY_KEY='mundo-inicial.calendar.v1';
 const INDEX_KEY='mundo-inicial.calendar.v2.index';
+const DEFAULT_IMAGE='/image-example.png';
 const designKey=(id:string)=>`mundo-inicial.calendar.v2.design.${id}`;
-const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,photoHeight:130,layout:'notes-grid',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?'/Enero.png':null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'}))});
+const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,photoHeight:130,layout:'notes-grid',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'}))});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function parseProject(raw:string|null,year:number):Project{
   try{
@@ -26,8 +27,9 @@ function parseProject(raw:string|null,year:number):Project{
         photoHeight:legacyDefault?base.photoHeight:Math.max(60,Math.min(180,Number(v.photoHeight??v.designs[0]?.photoHeight??base.photoHeight))),
         year,
         designs:v.designs.map((d:Partial<MonthDesign>,i:number)=>{
-          const merged={...base.designs[i],...d,image:d.image?.startsWith('/')?d.image:(i===0?'/Enero.png':null)};
-          if(merged.image==='/Enero.png'&&Number(d.imageX)===50&&Number(d.imageY)===50)merged.imageY=0;
+          const rawImage=d.image?.startsWith('/')?d.image:(i===0?DEFAULT_IMAGE:null);
+          const merged={...base.designs[i],...d,image:rawImage==='/Enero.png'?DEFAULT_IMAGE:rawImage};
+          if(merged.image===DEFAULT_IMAGE&&Number(d.imageX)===50&&Number(d.imageY)===50)merged.imageY=0;
           return merged;
         }),
       };
@@ -247,6 +249,8 @@ export default function App(){
   const [zoom,setZoom]=useState(1);
   const [saved,setSaved]=useState(false);
   const [selectedPage,setSelectedPage]=useState<number|null>(null);
+  const [tool,setTool]=useState<'photo'|'color'|'notes'|'accent'|null>(null);
+  const [headerTool,setHeaderTool]=useState<'layout'|'orientation'|'size'|'grid'|'page'|null>(null);
   const [newYear,setNewYear]=useState(()=>new Date().getFullYear());
   const [newName,setNewName]=useState(()=>`Calendario ${new Date().getFullYear()}`);
 
@@ -288,8 +292,9 @@ export default function App(){
   useEffect(()=>{
     if(view!=='editor'||!project||!activeId)return;
     const id=activeId;
+    setSaved(false);
     const t=window.setTimeout(()=>{
-      try{persistDesign(id,project,designName);setSaved(true);window.setTimeout(()=>setSaved(false),1300)}
+      try{persistDesign(id,project,designName);setSaved(true)}
       catch{alert('No se pudo guardar el diseño en este navegador.')}
     },350);
     return()=>clearTimeout(t);
@@ -317,6 +322,8 @@ export default function App(){
     setActiveId(null);
     setProject(null);
     setSelectedPage(null);
+    setTool(null);
+    setHeaderTool(null);
     setActive(0);
     setZoom(1);
   }
@@ -331,6 +338,8 @@ export default function App(){
     setActive(0);
     setZoom(1);
     setSelectedPage(null);
+    setTool(null);
+    setHeaderTool(null);
     setSaved(false);
     setView('editor');
   }
@@ -364,6 +373,8 @@ export default function App(){
     setActive(0);
     setZoom(1);
     setSelectedPage(null);
+    setTool(null);
+    setHeaderTool(null);
     setSaved(true);
     setView('editor');
   }
@@ -428,7 +439,7 @@ export default function App(){
   }
 
   const d=project.designs[active];
-  const previewWidth=Math.min(475,280*Math.max(1,project.width)/Math.max(1,project.height));
+  const previewWidth=Math.min(560,480*Math.max(1,project.width)/Math.max(1,project.height));
 
   function update<K extends keyof Project>(key:K,value:Project[K]){
     if(key==='year'){
@@ -478,53 +489,273 @@ export default function App(){
   const go=(step:number)=>setActive(i=>(i+step+12)%12);
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <button className="ghost back-btn" onClick={goHome}><ArrowLeft size={16}/> Mis diseños</button>
+    <div className="app-shell editor-shell">
+      {headerTool&&<div className="header-pop-backdrop" onClick={()=>setHeaderTool(null)}/>}
+      <header className="topbar editor-topbar">
         <div className="brand"><div className="brand-icon"><CalendarDays size={21}/></div><div><strong>Mundo Inicial</strong><span>Generador de calendarios</span></div></div>
-        <input className="design-name-input" aria-label="Nombre del diseño" title="Nombre del diseño" value={designName} onChange={e=>setDesignName(e.target.value)} placeholder={`Calendario ${project.year}`}/>
-        <div className="save-state"><span className="save-dot"/>{saved?'Guardado':'Guardando…'}</div>
+        <div className="topbar-pills">
+          <span className="pill"><CalendarDays size={14}/> 12 meses</span>
+          <span className="pill"><LayoutGrid size={14}/> {pages.capacity || '—'} por hoja</span>
+          <span className="pill"><Files size={14}/> {pages.capacity?Math.ceil(12/pages.capacity):'—'} hojas A4</span>
+          <span className={'pill status'+(saved?' ok':'')}>{saved?<Check size={14}/>:<RefreshCw size={14} className="spin"/>} {saved?'Guardado':'Guardando…'}</span>
+        </div>
+        <div className="header-tools" role="toolbar" aria-label="Configuración general">
+          <div className="header-tool-wrap">
+            <button type="button" className={'header-tool-btn'+(headerTool==='layout'?' active':'')} aria-label="Diseño del calendario" aria-expanded={headerTool==='layout'} title="Diseño del calendario" onClick={()=>setHeaderTool(t=>t==='layout'?null:'layout')}><LayoutTemplate size={17}/></button>
+            {headerTool==='layout'&&<div className="editor-popover" role="dialog" aria-label="Diseño del calendario">
+              <div className="panel-head">
+                <div className="settings-title"><div className="settings-icon"><LayoutTemplate size={18}/></div><div><div className="eyebrow">CONFIGURACIÓN GENERAL</div><h3>Diseño</h3></div></div>
+                <button type="button" className="panel-close" aria-label="Cerrar diseño del calendario" onClick={()=>setHeaderTool(null)}><X size={16}/></button>
+              </div>
+              <div className="setting-block">
+                <div className="section-label"><LayoutTemplate size={13}/> DISEÑO DEL CALENDARIO</div>
+                <div className="layout-thumbs" role="radiogroup" aria-label="Diseño global del calendario">
+                  {([['notes-grid','Nota lateral'],['photo-header','Fotografía superior']] as const).map(([value,label])=>(
+                    <button key={value} type="button" role="radio" aria-checked={project.layout===value} aria-label={`Diseño ${label}`} className={'layout-thumb'+(project.layout===value?' selected':'')} onClick={()=>update('layout',value)}>
+                      <span className="layout-thumb-frame" style={{aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}><Calendar project={{...project,layout:value}} month={active} design={d} small/></span>
+                      <span className="layout-thumb-label">{label}</span>
+                    </button>
+                  ))}
+                </div>
+                <label className="photo-height">
+                  <span>Altura de fotografía <strong>{Math.round(project.photoHeight/3)}%</strong></span>
+                  <input type="range" min="60" max="180" value={project.photoHeight} onChange={e=>update('photoHeight',Number(e.target.value))}/>
+                </label>
+                <p className="tool-hint">El diseño y la altura de fotografía se aplican a todos los meses.</p>
+              </div>
+            </div>}
+          </div>
+          <div className="header-tool-wrap">
+            <button type="button" className={'header-tool-btn'+(headerTool==='orientation'?' active':'')} aria-label="Orientación de hoja" aria-expanded={headerTool==='orientation'} title="Orientación de hoja" onClick={()=>setHeaderTool(t=>t==='orientation'?null:'orientation')}><RectangleVertical size={17}/></button>
+            {headerTool==='orientation'&&<div className="editor-popover" role="dialog" aria-label="Orientación de hoja">
+              <div className="panel-head">
+                <div className="settings-title"><div className="settings-icon"><RectangleVertical size={18}/></div><div><div className="eyebrow">CONFIGURACIÓN GENERAL</div><h3>Orientación</h3></div></div>
+                <button type="button" className="panel-close" aria-label="Cerrar orientación" onClick={()=>setHeaderTool(null)}><X size={16}/></button>
+              </div>
+              <div className="setting-block">
+                <div className="section-label"><RectangleVertical size={13}/> ORIENTACIÓN DE HOJA</div>
+                <div className="segmented">
+                  <button type="button" className={project.orientation==='portrait'?'on':''} onClick={()=>update('orientation','portrait')}><span className="paper-icon portrait"/>Vertical</button>
+                  <button type="button" className={project.orientation==='landscape'?'on':''} onClick={()=>update('orientation','landscape')}><span className="paper-icon landscape"/>Horizontal</button>
+                </div>
+                <p className="tool-hint">Define si la hoja A4 de impresión es vertical u horizontal.</p>
+              </div>
+            </div>}
+          </div>
+          <div className="header-tool-wrap">
+            <button type="button" className={'header-tool-btn'+(headerTool==='size'?' active':'')} aria-label="Tamaño del calendario" aria-expanded={headerTool==='size'} title="Tamaño del calendario" onClick={()=>setHeaderTool(t=>t==='size'?null:'size')}><Ruler size={17}/></button>
+            {headerTool==='size'&&<div className="editor-popover" role="dialog" aria-label="Tamaño del calendario">
+              <div className="panel-head">
+                <div className="settings-title"><div className="settings-icon"><Ruler size={18}/></div><div><div className="eyebrow">CONFIGURACIÓN GENERAL</div><h3>Tamaño</h3></div></div>
+                <button type="button" className="panel-close" aria-label="Cerrar tamaño" onClick={()=>setHeaderTool(null)}><X size={16}/></button>
+              </div>
+              <div className="setting-block">
+                <div className="section-label"><Ruler size={13}/> TAMAÑO DEL CALENDARIO <small>milímetros</small></div>
+                <div className="dimension-fields">
+                  <label>Ancho<input type="number" min="20" value={project.width} onChange={e=>update('width',Number(e.target.value))}/></label>
+                  <span>×</span>
+                  <label>Alto<input type="number" min="20" value={project.height} onChange={e=>update('height',Number(e.target.value))}/></label>
+                </div>
+                <p className="tool-hint">Tamaño de cada mes en milímetros dentro de la hoja A4.</p>
+              </div>
+            </div>}
+          </div>
+          <div className="header-tool-wrap">
+            <button type="button" className={'header-tool-btn'+(headerTool==='grid'?' active':'')} aria-label="Distribución en A4" aria-expanded={headerTool==='grid'} title="Distribución en A4" onClick={()=>setHeaderTool(t=>t==='grid'?null:'grid')}><LayoutGrid size={17}/></button>
+            {headerTool==='grid'&&<div className="editor-popover" role="dialog" aria-label="Distribución en A4">
+              <div className="panel-head">
+                <div className="settings-title"><div className="settings-icon"><LayoutGrid size={18}/></div><div><div className="eyebrow">CONFIGURACIÓN GENERAL</div><h3>Distribución A4</h3></div></div>
+                <button type="button" className="panel-close" aria-label="Cerrar distribución" onClick={()=>setHeaderTool(null)}><X size={16}/></button>
+              </div>
+              <div className="setting-block">
+                <div className="section-label"><LayoutGrid size={13}/> DISTRIBUCIÓN EN A4</div>
+                <div className="print-stats">
+                  <div><strong>{pages.capacity}</strong><span>por hoja</span></div>
+                  <div><strong>{pages.capacity?Math.ceil(12/pages.capacity):'—'}</strong><span>hojas totales</span></div>
+                  <div><strong>{pages.cols} × {pages.rows}</strong><span>columnas × filas</span></div>
+                </div>
+                {!pages.capacity&&<div className="error-box">El calendario excede el área imprimible.</div>}
+                <p className="tool-hint">Calculado automáticamente según el tamaño de cada mes, el margen y la separación.</p>
+              </div>
+            </div>}
+          </div>
+          <div className="header-tool-wrap">
+            <button type="button" className={'header-tool-btn'+(headerTool==='page'?' active':'')} aria-label="Ajustes de página" aria-expanded={headerTool==='page'} title="Ajustes de página" onClick={()=>setHeaderTool(t=>t==='page'?null:'page')}><SlidersHorizontal size={17}/></button>
+            {headerTool==='page'&&<div className="editor-popover" role="dialog" aria-label="Ajustes de página">
+              <div className="panel-head">
+                <div className="settings-title"><div className="settings-icon"><SlidersHorizontal size={18}/></div><div><div className="eyebrow">CONFIGURACIÓN GENERAL</div><h3>Ajustes de página</h3></div></div>
+                <button type="button" className="panel-close" aria-label="Cerrar ajustes de página" onClick={()=>setHeaderTool(null)}><X size={16}/></button>
+              </div>
+              <div className="setting-block">
+                <div className="section-label"><SlidersHorizontal size={13}/> MÁRGENES Y CORTE <small>mm</small></div>
+                <div className="mini-fields">
+                  <label>Margen<input type="number" min="0" value={project.margin} onChange={e=>update('margin',Number(e.target.value))}/></label>
+                  <label>Separación<input type="number" min="0" value={project.gap} onChange={e=>update('gap',Number(e.target.value))}/></label>
+                </div>
+                <label className="check-row"><input type="checkbox" checked={project.cut} onChange={e=>update('cut',e.target.checked)}/> Mostrar líneas de corte</label>
+              </div>
+              <div className="paper-preview">
+                <div className="paper-sheet"><div className="paper-grid" style={{gridTemplateColumns:`repeat(${Math.max(1,Math.min(4,pages.cols))},1fr)`}}>{Array.from({length:Math.min(12,pages.capacity)},(_,i)=><span key={i}/>)}</div></div>
+                <p>Previsualización de hoja A4<br/><b>{pages.pw} × {pages.ph} mm</b></p>
+              </div>
+              <button className="export-wide" onClick={exportPdf}><Download size={16}/> Descargar calendario PDF</button>
+            </div>}
+          </div>
+        </div>
         <button className="primary" onClick={exportPdf}><Download size={17}/> Exportar PDF</button>
       </header>
+
+      <div className="editor-bar">
+        <button className="back-link" onClick={goHome}><ChevronLeft size={17}/> Mis diseños</button>
+        <div className="design-title-field">
+          <PenLine size={15}/>
+          <input className="design-name-input" aria-label="Nombre del diseño" title="Nombre del diseño" value={designName} onChange={e=>setDesignName(e.target.value)} placeholder={`Calendario ${project.year}`}/>
+        </div>
+        <div className="year-stepper" title="Año del calendario">
+          <span>Año</span>
+          <button type="button" aria-label="Año anterior" onClick={()=>update('year',project.year-1)}><Minus size={14}/></button>
+          <input aria-label="Año" type="number" value={project.year} onChange={e=>update('year',Number(e.target.value))}/>
+          <button type="button" aria-label="Año siguiente" onClick={()=>update('year',project.year+1)}><Plus size={14}/></button>
+        </div>
+      </div>
+
       <main>
-        <section className="intro">
-          <div><div className="eyebrow">TU AÑO, A TU MANERA</div><h1>Calendario anual</h1><p>Diseña tus 12 meses y prepara un archivo listo para imprimir.</p></div>
-          <div className="year-card"><label>AÑO DEL CALENDARIO</label><div className="year-input"><button onClick={()=>update('year',project.year-1)}>−</button><input aria-label="Año" type="number" value={project.year} onChange={e=>update('year',Number(e.target.value))}/><button onClick={()=>update('year',project.year+1)}>+</button></div></div>
-        </section>
-        <section className="workspace">
-          <aside className="month-rail">
-            <div className="rail-title">MESES <span>12</span></div>
-            <div className="month-list">{MONTHS.map((name,i)=><button key={name} className={'month-item '+(active===i?'active':'')} onClick={()=>setActive(i)}><span className="month-number">{String(i+1).padStart(2,'0')}</span><span>{name}</span><i style={{background:project.designs[i].accent}}/></button>)}</div>
-            <div className="rail-foot"><span className="tiny-check"><Check size={12}/></span> Cambios guardados automáticamente</div>
-          </aside>
-          <section className="editor">
-            <div className="editor-head">
-              <div><div className="eyebrow">EDITANDO MES {String(active+1).padStart(2,'0')}</div><h2>{MONTHS[active]} <span>{project.year}</span></h2></div>
-              <div className="month-arrows"><button aria-label="Mes anterior" onClick={()=>go(-1)}><ChevronLeft/></button><button aria-label="Mes siguiente" onClick={()=>go(1)}><ChevronRight/></button></div>
+        <section className={'editor-main'+(tool?' has-panel':'')}>
+          <nav className="editor-rail" aria-label="Herramientas del mes">
+            <div className="rail-group">
+              <button type="button" className={'rail-btn'+(tool==='photo'?' active':'')} aria-label="Fotografía del mes" aria-pressed={tool==='photo'} title="Fotografía del mes" onClick={()=>setTool(t=>t==='photo'?null:'photo')}><ImagePlus size={18}/></button>
+              <button type="button" className={'rail-btn'+(tool==='color'?' active':'')} aria-label="Color de fondo" aria-pressed={tool==='color'} title="Color de fondo" onClick={()=>setTool(t=>t==='color'?null:'color')}><Palette size={18}/></button>
+              <button type="button" className={'rail-btn'+(tool==='notes'?' active':'')} aria-label="Título de notas" aria-pressed={tool==='notes'} title="Título de notas" onClick={()=>setTool(t=>t==='notes'?null:'notes')}><Type size={18}/></button>
+              <button type="button" className={'rail-btn'+(tool==='accent'?' active':'')} aria-label="Color de acento" aria-pressed={tool==='accent'} title="Color de acento" onClick={()=>setTool(t=>t==='accent'?null:'accent')}><Droplet size={18}/></button>
             </div>
-            <div className="preview-wrap">
-              <div className="preview-caption"><span>VISTA PREVIA</span><span>{project.width} × {project.height} mm</span></div>
+            <span className="rail-divider"/>
+            <button type="button" className="rail-btn danger" aria-label="Restablecer este mes" title="Restablecer este mes" onClick={resetMonth}><RotateCcw size={18}/></button>
+          </nav>
+
+          {tool&&<aside className="settings editor-panel" aria-label="Opciones del mes">
+            <div className="panel-head">
+              <div className="settings-title">
+                <div className="settings-icon">
+                  {tool==='photo'?<ImagePlus size={18}/>:tool==='color'?<Palette size={18}/>:tool==='notes'?<Type size={18}/>:<Droplet size={18}/>}
+                </div>
+                <div>
+                  <div className="eyebrow">MES {String(active+1).padStart(2,'0')} · {project.year}</div>
+                  <h3>{tool==='photo'?'Fotografía':tool==='color'?'Color de fondo':tool==='notes'?'Notas del mes':'Color de acento'}</h3>
+                </div>
+              </div>
+              <button type="button" className="panel-close" aria-label="Cerrar opciones" onClick={()=>setTool(null)}><X size={16}/></button>
+            </div>
+
+            {tool==='photo'&&<div className="setting-block">
+              <div className="section-label"><ImagePlus size={13}/> FOTOGRAFÍA DE {MONTHS[active].toUpperCase()}</div>
+              <label className="upload-box">
+                <input type="file" accept="image/*" onChange={e=>upload(e.target.files?.[0])}/>
+                <Upload size={16}/><span>{d.image?'Cambiar fotografía':'Subir fotografía'}</span>
+              </label>
+              {d.image&&<div className="photo-position">
+                <label><span>Posición horizontal <strong>{d.imageX}%</strong></span><input type="range" min="0" max="100" value={d.imageX} onChange={e=>updateMonth({imageX:Number(e.target.value)})}/></label>
+                <label><span>Posición vertical <strong>{d.imageY}%</strong></span><input type="range" min="0" max="100" value={d.imageY} onChange={e=>updateMonth({imageY:Number(e.target.value)})}/></label>
+              </div>}
+              <p className="tool-hint">La fotografía y su posición se aplican solo a {MONTHS[active]}.</p>
+            </div>}
+
+            {tool==='color'&&<div className="setting-block">
+              <div className="section-label"><Palette size={13}/> COLOR DE FONDO DEL MES</div>
+              <div className="color-row panel-color-row">
+                <label>Elige un color</label>
+                <div className="color-picks">
+                  {['#fffdf7','#f8e7e1','#e5eef0','#edf1df','#f4eee2'].map(c=><button key={c} type="button" aria-label={`Color ${c}`} className={d.color===c?'selected':''} style={{background:c}} onClick={()=>updateMonth({color:c})}/>)}
+                </div>
+              </div>
+              <label className="field-label">COLOR PERSONALIZADO
+                <div className="accent-input"><input aria-label="Color de fondo" type="color" value={d.color} onChange={e=>updateMonth({color:e.target.value})}/><span>{d.color.toUpperCase()}</span></div>
+              </label>
+              <p className="tool-hint">Se aplica al fondo de {MONTHS[active]} cuando no hay fotografía encima.</p>
+            </div>}
+
+            {tool==='notes'&&<div className="setting-block">
+              <div className="section-label"><Type size={13}/> TÍTULO DEL ÁREA DE NOTAS</div>
+              <label className="field-label">TÍTULO DEL ÁREA DE NOTAS<input value={d.notes} onChange={e=>updateMonth({notes:e.target.value})}/></label>
+              <p className="tool-hint">Las fechas y los días festivos se actualizan automáticamente al cambiar el año.</p>
+            </div>}
+
+            {tool==='accent'&&<div className="setting-block">
+              <div className="section-label"><Droplet size={13}/> COLOR DE ACENTO DEL MES</div>
+              <label className="field-label">COLOR DE ACENTO
+                <div className="accent-input"><input type="color" value={d.accent} onChange={e=>updateMonth({accent:e.target.value})}/><span>{d.accent.toUpperCase()}</span></div>
+              </label>
+              <p className="tool-hint">Se usa en los detalles decorativos de {MONTHS[active]}.</p>
+            </div>}
+          </aside>}
+
+          <div className="editor-column">
+            <div className="canvas-card">
+              <div className="canvas-head">
+                <div><div className="eyebrow">EDITANDO MES {String(active+1).padStart(2,'0')} DE 12</div><h2>{MONTHS[active]} <span>{project.year}</span></h2></div>
+                <div className="month-arrows">
+                  <button type="button" aria-label="Mes anterior" onClick={()=>go(-1)}><ChevronLeft size={17}/></button>
+                  <button type="button" aria-label="Mes siguiente" onClick={()=>go(1)}><ChevronRight size={17}/></button>
+                </div>
+              </div>
+
+              <div className="month-strip" role="tablist" aria-label="Meses del calendario">
+                {MONTHS.map((name,i)=>(
+                  <button key={name} type="button" role="tab" aria-selected={active===i} aria-label={`${name} ${project.year}`} className={'month-chip'+(active===i?' active':'')} onClick={()=>setActive(i)}>
+                    <span className="month-chip-num">{String(i+1).padStart(2,'0')}</span>
+                    <span className="month-chip-name">{SHORT_MONTHS[i]}</span>
+                    <i style={{background:project.designs[i].accent}}/>
+                  </button>
+                ))}
+              </div>
+
               <div className="preview-stage">
-                <div className="preview-card" style={{width:`${previewWidth}px`,aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`,transform:`scale(${zoom})`}}><Calendar project={project} month={active} design={d}/></div>
-                <div className="zoom-control"><button onClick={()=>setZoom(z=>Math.max(.7,z-.1))}>−</button><span>{Math.round(zoom*100)}%</span><button onClick={()=>setZoom(z=>Math.min(1.3,z+.1))}>+</button></div>
+                <div className="preview-card" style={{width:`${Math.round(previewWidth*zoom)}px`,aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}><Calendar project={project} month={active} design={d}/></div>
+                <div className="zoom-control">
+                  <button type="button" aria-label="Alejar vista" onClick={()=>setZoom(z=>Math.max(.7,Math.round((z-.1)*10)/10))}><ZoomOut size={14}/></button>
+                  <span>{Math.round(zoom*100)}%</span>
+                  <button type="button" aria-label="Acercar vista" onClick={()=>setZoom(z=>Math.min(1.3,Math.round((z+.1)*10)/10))}><ZoomIn size={14}/></button>
+                </div>
+              </div>
+
+              <div className="canvas-foot">
+                <div className="canvas-meta">
+                  <span><Ruler size={13}/> {project.width} × {project.height} mm</span>
+                  <span><FileText size={13}/> A4 {project.orientation==='portrait'?'vertical':'horizontal'}</span>
+                </div>
+                <button type="button" className="subtle" onClick={resetMonth}><RotateCcw size={14}/> Restablecer este mes</button>
               </div>
             </div>
-            <div className="tools-grid">
-              <div className="tool-card">
-                <div className="tool-head"><div className="tool-icon green"><ImagePlus size={17}/></div><div><strong>Fondo del mes</strong><small>Independiente en cada calendario</small></div></div>
-                <label className="upload-box"><input type="file" accept="image/*" onChange={e=>upload(e.target.files?.[0])}/><ImagePlus size={18}/><span>{d.image?'Cambiar fotografía':'Subir fotografía'}</span></label>
-                <label className="photo-height">Altura de fotografía <strong>{Math.round(project.photoHeight/3)}%</strong><input type="range" min="60" max="180" value={project.photoHeight} onChange={e=>update('photoHeight',Number(e.target.value))}/></label>
-                {d.image&&<div className="photo-position"><label>Posición horizontal <strong>{d.imageX}%</strong><input type="range" min="0" max="100" value={d.imageX} onChange={e=>updateMonth({imageX:Number(e.target.value)})}/></label><label>Posición vertical <strong>{d.imageY}%</strong><input type="range" min="0" max="100" value={d.imageY} onChange={e=>updateMonth({imageY:Number(e.target.value)})}/></label></div>}
-                <div className="color-row"><label>O elige un color</label><div className="color-picks">{['#fffdf7','#f8e7e1','#e5eef0','#edf1df','#f4eee2'].map(c=><button key={c} aria-label={`Color ${c}`} className={d.color===c?'selected':''} style={{background:c}} onClick={()=>updateMonth({color:c})}/>) }<input aria-label="Color de fondo" type="color" value={d.color} onChange={e=>updateMonth({color:e.target.value})}/></div></div>
-              </div>
-              <div className="tool-card">
-                <div className="tool-head"><div className="tool-icon coral"><span>Aa</span></div><div><strong>Detalles del mes</strong><small>Personaliza el encabezado y las notas</small></div></div>
-                <label className="field-label">TÍTULO DEL ÁREA DE NOTAS<input value={d.notes} onChange={e=>updateMonth({notes:e.target.value})}/></label>
-                <label className="field-label">COLOR DE ACENTO<div className="accent-input"><input type="color" value={d.accent} onChange={e=>updateMonth({accent:e.target.value})}/><span>{d.accent.toUpperCase()}</span></div></label>
-              </div>
-            </div>
-            <div className="editor-foot"><button className="subtle" onClick={resetMonth}><RotateCcw size={15}/> Restablecer este mes</button><span>Las fechas se actualizan automáticamente</span></div>
-          </section>
-          <aside className="settings"><div className="settings-heading"><div><div className="eyebrow">CONFIGURACIÓN</div><h3>Impresión</h3></div><Printer size={18}/></div><div className="setting-block"><label className="field-label">DISEÑO DEL CALENDARIO</label><div className="layout-thumbs" role="radiogroup" aria-label="Diseño global del calendario">{([['notes-grid','Nota lateral'],['photo-header','Fotografía superior']] as const).map(([value,label])=><button key={value} type="button" role="radio" aria-checked={project.layout===value} aria-label={`Diseño ${label}`} className={'layout-thumb'+(project.layout===value?' selected':'')} onClick={()=>update('layout',value)}><span className="layout-thumb-frame" style={{aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}><Calendar project={{...project,layout:value}} month={active} design={d} small/></span><span className="layout-thumb-label">{label}</span></button>)}</div></div><div className="setting-block"><label className="field-label">ORIENTACIÓN DE HOJA</label><div className="segmented"><button className={project.orientation==='portrait'?'on':''} onClick={()=>update('orientation','portrait')}><span className="paper-icon portrait"/>Vertical</button><button className={project.orientation==='landscape'?'on':''} onClick={()=>update('orientation','landscape')}><span className="paper-icon landscape"/>Horizontal</button></div></div><div className="setting-block"><label className="field-label">TAMAÑO DEL CALENDARIO <small>milímetros</small></label><div className="dimension-fields"><label>Ancho<input type="number" min="20" value={project.width} onChange={e=>update('width',Number(e.target.value))}/></label><span>×</span><label>Alto<input type="number" min="20" value={project.height} onChange={e=>update('height',Number(e.target.value))}/></label></div></div><div className="setting-block"><label className="field-label">DISTRIBUCIÓN EN A4</label><div className="print-stats"><div><strong>{pages.capacity}</strong><span>por hoja</span></div><div><strong>{pages.capacity?Math.ceil(12/pages.capacity):'—'}</strong><span>hojas totales</span></div><div><strong>{pages.cols} × {pages.rows}</strong><span>columnas × filas</span></div></div>{!pages.capacity&&<div className="error-box">El calendario excede el área imprimible.</div>}</div><div className="setting-block"><label className="field-label">AJUSTES DE PÁGINA <small>mm</small></label><div className="mini-fields"><label>Margen<input type="number" min="0" value={project.margin} onChange={e=>update('margin',Number(e.target.value))}/></label><label>Separación<input type="number" min="0" value={project.gap} onChange={e=>update('gap',Number(e.target.value))}/></label></div><label className="check-row"><input type="checkbox" checked={project.cut} onChange={e=>update('cut',e.target.checked)}/> Mostrar líneas de corte</label></div><div className="paper-preview"><div className="paper-sheet"><div className="paper-grid" style={{gridTemplateColumns:`repeat(${Math.max(1,Math.min(4,pages.cols))},1fr)`}}>{Array.from({length:Math.min(12,pages.capacity)},(_,i)=><span key={i}/>)}</div></div><p>Previsualización de hoja A4<br/><b>{pages.pw} × {pages.ph} mm</b></p></div><button className="export-wide" onClick={exportPdf}><Download size={16}/> Descargar calendario PDF</button></aside></section><section className="all-pages"><div className="all-pages-head"><div><div className="eyebrow">VISTA DE IMPRESIÓN</div><h2>Todas las hojas</h2><p>Revisa cómo quedará el calendario completo al imprimir.</p></div><span>{pages.capacity?Math.ceil(12/pages.capacity):0} hojas A4</span></div><div className="page-gallery">{pages.capacity>0&&Array.from({length:Math.ceil(12/pages.capacity)},(_,pageIndex)=><article className="page-card" key={pageIndex} role="button" tabIndex={0} aria-label={`Abrir vista completa de hoja ${pageIndex+1}`} onClick={()=>setSelectedPage(pageIndex)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" ")setSelectedPage(pageIndex)}}><div className="page-card-top"><strong>Hoja {String(pageIndex+1).padStart(2,'0')}</strong><span>{project.orientation==='portrait'?'Vertical':'Horizontal'} · A4</span></div>{printPageSvg(pageIndex)}<div className="page-months">{Array.from({length:Math.min(pages.capacity,12-pageIndex*pages.capacity)},(_,i)=><span key={i}>{MONTHS[pageIndex*pages.capacity+i]}</span>)}</div></article>)}</div></section>{selectedPage!==null&&<div className="sheet-overlay" role="dialog" aria-modal="true" aria-label={`Vista completa de hoja ${selectedPage+1}`} onClick={()=>setSelectedPage(null)}><div className="sheet-modal" onClick={e=>e.stopPropagation()}><div className="sheet-modal-head"><div><strong>Hoja {String(selectedPage+1).padStart(2,'0')}</strong><span>{project.orientation==='portrait'?'Vertical':'Horizontal'} · A4 · {pages.pw} × {pages.ph} mm</span></div><button aria-label="Cerrar vista completa" onClick={()=>setSelectedPage(null)}>×</button></div>{printPageSvg(selectedPage,'print-page-full')}</div></div>}</main><footer><span>MUNDO INICIAL <i>·</i> Hecho para imprimir con cariño</span><span>Tus diseños se guardan en este dispositivo</span></footer></div>
+          </div>
+        </section>
+
+        <section className="all-pages">
+          <div className="all-pages-head">
+            <div><div className="eyebrow">VISTA DE IMPRESIÓN</div><h2>Todas las hojas</h2><p>Revisa cómo quedará el calendario completo al imprimir.</p></div>
+            <span>{pages.capacity?Math.ceil(12/pages.capacity):0} hojas A4</span>
+          </div>
+          <div className="page-gallery">
+            {pages.capacity>0&&Array.from({length:Math.ceil(12/pages.capacity)},(_,pageIndex)=>(
+              <article className="page-card" key={pageIndex} role="button" tabIndex={0} aria-label={`Abrir vista completa de hoja ${pageIndex+1}`} onClick={()=>setSelectedPage(pageIndex)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelectedPage(pageIndex)}}}>
+                <div className="page-card-top"><strong>Hoja {String(pageIndex+1).padStart(2,'0')}</strong><span>{project.orientation==='portrait'?'Vertical':'Horizontal'} · A4</span></div>
+                {printPageSvg(pageIndex)}
+                <div className="page-months">{Array.from({length:Math.min(pages.capacity,12-pageIndex*pages.capacity)},(_,i)=><span key={i}>{MONTHS[pageIndex*pages.capacity+i]}</span>)}</div>
+              </article>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      {selectedPage!==null&&<div className="sheet-overlay" role="dialog" aria-modal="true" aria-label={`Vista completa de hoja ${selectedPage+1}`} onClick={()=>setSelectedPage(null)}>
+        <div className="sheet-modal" onClick={e=>e.stopPropagation()}>
+          <div className="sheet-modal-head">
+            <div><strong>Hoja {String(selectedPage+1).padStart(2,'0')}</strong><span>{project.orientation==='portrait'?'Vertical':'Horizontal'} · A4 · {pages.pw} × {pages.ph} mm</span></div>
+            <button aria-label="Cerrar vista completa" onClick={()=>setSelectedPage(null)}>×</button>
+          </div>
+          {printPageSvg(selectedPage,'print-page-full')}
+        </div>
+      </div>}
+
+      <footer><span>MUNDO INICIAL <i>·</i> Hecho para imprimir con cariño</span><span>Tus diseños se guardan en este dispositivo</span></footer>
+    </div>
   );
 }
