@@ -10,7 +10,7 @@ type CoverLayer={
   text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
 type CoverDesign={background:string; image:string|null; layers:CoverLayer[]};
-type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;photoHeight:number; layout:'notes-grid'|'photo-header'|'photo-classic'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
+type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;photoHeight:number; calendarPadding:number; layout:'notes-grid'|'photo-header'|'photo-classic'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
 const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
@@ -46,7 +46,7 @@ const freshLayer=(type:'image'|'text'):CoverLayer=>({
   type,x:50,y:50,src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
   text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',rotation:0,
 });
-const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,photoHeight:130,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
+const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,photoHeight:130,calendarPadding:0,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function clampNum(value:unknown,fallback:number,min:number,max:number){
   const n=Number(value);
@@ -115,6 +115,7 @@ function parseProject(raw:string|null,year:number):Project{
         width:legacyDefault?base.width:(Number.isFinite(Number(v.width))&&Number(v.width)>0?Number(v.width):base.width),
         height:legacyDefault?base.height:(Number.isFinite(Number(v.height))&&Number(v.height)>0?Number(v.height):base.height),
         photoHeight:legacyDefault?base.photoHeight:Math.max(60,Math.min(180,Number(v.photoHeight??v.designs[0]?.photoHeight??base.photoHeight))),
+        calendarPadding:clampNum(v.calendarPadding,0,0,20),
         font:typeof v.font==='string'&&FONT_OPTIONS.some(f=>f.id===v.font)?v.font:base.font,
         accentPalette:typeof v.accentPalette==='string'&&ACCENT_PALETTE_IDS.includes(v.accentPalette)?v.accentPalette:'manual',
         year,
@@ -397,6 +398,11 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
   const font=fontFor(project.font);
   const fontBody=font.body;
   const fontHeading=font.heading;
+  // Padding (en mm) aplicado solo al área del calendario debajo de la fotografía; la foto y la portada no se modifican.
+  const lowerTop=photoH,lowerH=Math.max(1,viewHeight-photoH);
+  const padUnits=Math.max(0,Math.min(Number(project.calendarPadding)||0,20))*(400/Math.max(1,project.width));
+  const lowerScale=Math.max(.15,Math.min(1,(400-padUnits*2)/400,(lowerH-padUnits*2)/lowerH));
+  const lowerTransform=lowerScale<1?`translate(${200*(1-lowerScale)} ${(lowerTop+lowerH/2)*(1-lowerScale)}) scale(${lowerScale})`:undefined;
   const photo=design.image
     ?<foreignObject x="0" y="0" width="400" height={photoH}><div style={{width:'100%',height:'100%',backgroundImage:`url("${design.image}")`,backgroundSize:'cover',backgroundPosition:`${design.imageX}% ${design.imageY}%`}}/></foreignObject>
     :<rect x="0" y="0" width="400" height={photoH} fill="#e8edf0"/>;
@@ -414,6 +420,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
       <svg className={'calendar-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
         <rect width="400" height={viewHeight} fill={design.color}/>
         {photo}
+        <g transform={lowerTransform}>
         <text x="18" y={gridTop} fontFamily={fontHeading} fontWeight="700" fontSize={17.5*f} fill={accent}>{project.year}</text>
         <text x="18" y={photoH+lower*.284} fontFamily={fontBody} fontWeight="300" fontSize={47*f} fill={accent} letterSpacing="-1.6">{SHORT_MONTHS[month]}</text>
         <line x1="10" x2="117.6" y1={photoH+lower*.342} y2={photoH+lower*.342} stroke={accent} strokeWidth="0.9"/>
@@ -432,6 +439,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
             {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={y+rowH*.64+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
           </g>;
         })}
+        </g>
       </svg>
     );
   }
@@ -458,6 +466,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         <rect width="400" height={viewHeight} fill={design.color}/>
         {photo}
         <rect x="0" y="0" width="400" height={photoH} fill={tint} opacity={design.image?0.12:0.55}/>
+        <g transform={lowerTransform}>
         <text x={cx} y={mainTop+17*f} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={20*f} fill={accent}>{project.year}</text>
         <line x1={leftX+5} x2={leftX+leftW-5} y1={mainTop+26*f} y2={mainTop+26*f} stroke={accent} strokeWidth={1.5*f} strokeLinecap="round"/>
         <rect x={leftX} y={badgeY} width={leftW} height={badgeH} rx={7*f} fill={accent}/>
@@ -495,6 +504,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         <line x1={chipX+chipW+6*f} x2={leftX+370} y1={notesTop+13*f} y2={notesTop+13*f} stroke="#cfcdc8" strokeWidth={0.5}/>
         <line x1={leftX+10} x2={leftX+370} y1={notesTop+25*f} y2={notesTop+25*f} stroke="#cfcdc8" strokeWidth={0.5}/>
         <line x1={leftX+10} x2={leftX+370} y1={notesTop+37*f} y2={notesTop+37*f} stroke="#cfcdc8" strokeWidth={0.5}/>
+        </g>
       </svg>
     );
   }
@@ -510,6 +520,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
       <text x="25" y={photoH*.32} fontFamily={fontHeading} fontWeight="700" fontSize="17" fill="#fff" stroke="#27362c" strokeOpacity="0.25" strokeWidth="1" paintOrder="stroke">{project.year}</text>
       <text x="25" y={photoH*.68} fontFamily={fontHeading} fontWeight="700" fontSize="29" fill="#fff" stroke="#27362c" strokeOpacity="0.3" strokeWidth="1" paintOrder="stroke">{MONTHS[month]}</text>
       <rect x="25" y={photoH*.8} width="64" height="4" rx="2" fill={accent}/>
+      <g transform={lowerTransform}>
       <text x="25" y={photoH+22} fontFamily={fontHeading} fontWeight="600" fontSize="11" fill="#55665b">{design.notes||'Notas'}</text>
       {[0,1,2,3].map(i=><line key={i} x1="25" x2="144" y1={linesTop+i*lineGap} y2={linesTop+i*lineGap} stroke="#d8d8d0" strokeWidth="1"/>)}
       <rect x={panelLeft} y={panelTop} width={panelW} height={panelH} rx="6" fill="#fff" opacity="0.85"/>
@@ -526,6 +537,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+panelW/14} y={y+rowH*.62+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
         </g>;
       })}
+      </g>
     </svg>
   );
 }
@@ -1031,7 +1043,11 @@ export default function App(){
                   <span>Altura de fotografía <strong>{Math.round(project.photoHeight/3)}%</strong></span>
                   <input type="range" min="60" max="180" value={project.photoHeight} onChange={e=>update('photoHeight',Number(e.target.value))}/>
                 </label>
-                <p className="tool-hint">El diseño y la altura de fotografía se aplican a todos los meses.</p>
+                <label className="photo-height">
+                  <span>Padding del área del calendario <strong>{Math.round(project.calendarPadding*10)/10} mm</strong></span>
+                  <input type="range" min="0" max="20" step="0.5" value={project.calendarPadding} onChange={e=>update('calendarPadding',Number(e.target.value))}/>
+                </label>
+                <p className="tool-hint">El diseño y la altura de fotografía se aplican a los 12 meses. El padding se aplica solo al área del calendario debajo de la fotografía; la portada no se modifica.</p>
               </div>
             </div>}
           </div>
