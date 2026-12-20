@@ -79,11 +79,60 @@ async function migrateLegacy(){
   saveIndex(metas);
 }
 
-async function renderPagePng(svg:SVGSVGElement,widthMm:number,heightMm:number):Promise<Uint8Array>{const width=Math.round(widthMm/25.4*240),height=Math.round(heightMm/25.4*240),copy=svg.cloneNode(true) as SVGSVGElement;copy.setAttribute('xmlns','http://www.w3.org/2000/svg');copy.setAttribute('width',String(width));copy.setAttribute('height',String(height));
-// SVG-as-image does not consistently render HTML inside foreignObject. Replace each
-// photo with an equivalent clipped SVG image using the exact same cover crop/position.
-for(const foreign of Array.from(copy.querySelectorAll('foreignObject'))){const div=foreign.querySelector('div'),background=div?.style.backgroundImage,match=background?.match(/^url\(["']?(.*?)["']?\)$/);if(!match)continue;const src=match[1].startsWith('blob:')||match[1].startsWith('data:')?match[1]:new URL(match[1],window.location.href).href,photo=new Image();await new Promise<void>((resolve,reject)=>{photo.onload=()=>resolve();photo.onerror=()=>reject(new Error('No se pudo cargar una fotografía para el PDF.'));photo.src=src});const boxW=Number(foreign.getAttribute('width')),boxH=Number(foreign.getAttribute('height')),scale=Math.max(boxW/photo.naturalWidth,boxH/photo.naturalHeight),drawW=photo.naturalWidth*scale,drawH=photo.naturalHeight*scale,pos=div!.style.backgroundPosition.match(/([\d.]+)%\s+([\d.]+)%/),px=pos?Number(pos[1])/100:.5,py=pos?Number(pos[2])/100:.5,clipId=`pdf-photo-${Math.random().toString(36).slice(2)}`,defs=document.createElementNS('http://www.w3.org/2000/svg','defs'),clip=document.createElementNS('http://www.w3.org/2000/svg','clipPath'),clipRect=document.createElementNS('http://www.w3.org/2000/svg','rect'),image=document.createElementNS('http://www.w3.org/2000/svg','image');clip.setAttribute('id',clipId);clipRect.setAttribute('width',String(boxW));clipRect.setAttribute('height',String(boxH));clip.append(clipRect);defs.append(clip);const x=-Math.max(0,drawW-boxW)*px,y=-Math.max(0,drawH-boxH)*py;image.setAttribute('x',String(x));image.setAttribute('y',String(y));image.setAttribute('width',String(drawW));image.setAttribute('height',String(drawH));image.setAttribute('href',src);image.setAttribute('preserveAspectRatio','none');image.setAttribute('clip-path',`url(#${clipId})`);foreign.replaceWith(defs,image)}
-const style=document.createElementNS('http://www.w3.org/2000/svg','style');style.textContent='.calendar-svg{width:100%;height:100%;overflow:hidden}.ref-year{font:700 22px Manrope,sans-serif;fill:#6b9fc2}.ref-month{font:300 49px DM Sans,sans-serif;fill:#6b9fc2;letter-spacing:-2px}.ref-note{font:400 8px DM Sans,sans-serif;fill:#777}.ref-weekday{font:500 9px DM Sans,sans-serif;fill:#303a34}.ref-date{font:400 9px DM Sans,sans-serif;fill:#424943}.ref-sunday{font:400 9px DM Sans,sans-serif;fill:#6b9fc2}.ref-holiday{font:400 5px DM Sans,sans-serif;fill:#777}.year{font:700 17px DM Sans,sans-serif;fill:#fff}.month-title{font:700 29px DM Sans,sans-serif;fill:#fff}.note-title{font:600 11px Manrope,sans-serif;fill:#55665b}.weekday{font:700 8px DM Sans,sans-serif;fill:#77857c}.date{font:500 9px DM Sans,sans-serif;fill:#445249}';copy.insertBefore(style,copy.firstChild);const source=new XMLSerializer().serializeToString(copy),url=URL.createObjectURL(new Blob([source],{type:'image/svg+xml;charset=utf-8'}));try{const image=new Image();await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('No se pudo convertir la vista previa de la hoja.'));image.src=url});const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const context=canvas.getContext('2d');if(!context)throw new Error('No se pudo preparar la página del PDF.');context.drawImage(image,0,0,width,height);const png=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(result=>result?resolve(result):reject(new Error('No se pudo codificar la hoja del PDF.')),'image/png'));return new Uint8Array(await png.arrayBuffer())}finally{URL.revokeObjectURL(url)}}
+function blobToDataUrl(blob:Blob):Promise<string>{
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));
+    reader.onerror=()=>reject(new Error('No se pudo leer una fotografía para el PDF.'));
+    reader.readAsDataURL(blob);
+  });
+}
+async function imageSrcToDataUrl(src:string):Promise<string>{
+  if(src.startsWith('data:'))return src;
+  const response=await fetch(src);
+  if(!response.ok)throw new Error('No se pudo cargar una fotografía para el PDF.');
+  return blobToDataUrl(await response.blob());
+}
+async function renderPagePng(svg:SVGSVGElement,widthMm:number,heightMm:number):Promise<Uint8Array>{
+  const width=Math.round(widthMm/25.4*240),height=Math.round(heightMm/25.4*240);
+  const copy=svg.cloneNode(true) as SVGSVGElement;
+  copy.setAttribute('xmlns','http://www.w3.org/2000/svg');
+  copy.setAttribute('width',String(width));
+  copy.setAttribute('height',String(height));
+  // SVG-as-image blocks external resources (http/blob), so replace each foreignObject
+  // photo with an equivalent clipped SVG <image> whose source is embedded as a data URL.
+  for(const foreign of Array.from(copy.querySelectorAll('foreignObject'))){
+    const div=foreign.querySelector('div'),background=div?.style.backgroundImage,match=background?.match(/^url\(["']?(.*?)["']?\)$/);
+    if(!match)continue;
+    const rawSrc=match[1].startsWith('blob:')||match[1].startsWith('data:')?match[1]:new URL(match[1],window.location.href).href;
+    const src=await imageSrcToDataUrl(rawSrc);
+    const photo=new Image();
+    await new Promise<void>((resolve,reject)=>{photo.onload=()=>resolve();photo.onerror=()=>reject(new Error('No se pudo cargar una fotografía para el PDF.'));photo.src=src});
+    const boxW=Number(foreign.getAttribute('width')),boxH=Number(foreign.getAttribute('height'));
+    const scale=Math.max(boxW/photo.naturalWidth,boxH/photo.naturalHeight),drawW=photo.naturalWidth*scale,drawH=photo.naturalHeight*scale;
+    const pos=div!.style.backgroundPosition.match(/([\d.]+)%\s+([\d.]+)%/),px=pos?Number(pos[1])/100:.5,py=pos?Number(pos[2])/100:.5;
+    const clipId=`pdf-photo-${Math.random().toString(36).slice(2)}`,defs=document.createElementNS('http://www.w3.org/2000/svg','defs'),clip=document.createElementNS('http://www.w3.org/2000/svg','clipPath'),clipRect=document.createElementNS('http://www.w3.org/2000/svg','rect'),image=document.createElementNS('http://www.w3.org/2000/svg','image');
+    clip.setAttribute('id',clipId);clipRect.setAttribute('width',String(boxW));clipRect.setAttribute('height',String(boxH));clip.append(clipRect);defs.append(clip);
+    const x=-Math.max(0,drawW-boxW)*px,y=-Math.max(0,drawH-boxH)*py;
+    image.setAttribute('x',String(x));image.setAttribute('y',String(y));image.setAttribute('width',String(drawW));image.setAttribute('height',String(drawH));
+    image.setAttribute('href',src);image.setAttribute('preserveAspectRatio','none');image.setAttribute('clip-path',`url(#${clipId})`);
+    foreign.replaceWith(defs,image);
+  }
+  const style=document.createElementNS('http://www.w3.org/2000/svg','style');
+  style.textContent='.calendar-svg{width:100%;height:100%;overflow:hidden}';
+  copy.insertBefore(style,copy.firstChild);
+  const source=new XMLSerializer().serializeToString(copy);
+  const url=URL.createObjectURL(new Blob([source],{type:'image/svg+xml;charset=utf-8'}));
+  try{
+    const image=new Image();
+    await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('No se pudo convertir la vista previa de la hoja.'));image.src=url});
+    const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+    const context=canvas.getContext('2d');if(!context)throw new Error('No se pudo preparar la página del PDF.');
+    context.drawImage(image,0,0,width,height);
+    const png=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(result=>result?resolve(result):reject(new Error('No se pudo codificar la hoja del PDF.')),'image/png'));
+    return new Uint8Array(await png.arrayBuffer());
+  }finally{URL.revokeObjectURL(url)}
+}
 function Calendar({project,month,design,small=false}:{project:Project;month:number;design:MonthDesign;small?:boolean}){
   const cells=monthCells(project.year,month);
   const viewHeight=400*Math.max(1,project.height)/Math.max(1,project.width);
