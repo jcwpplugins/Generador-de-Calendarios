@@ -13,6 +13,10 @@ npm run dev
 
 `npm run build` compila TypeScript y genera `dist/`. `npm test` ejecuta las pruebas del motor de fechas.
 
+## Publicación
+
+Cada cambio que se sube a `main` activa GitHub Actions y publica la aplicación en [calendarios.mundo-inicial.com](https://calendarios.mundo-inicial.com/). También se puede iniciar manualmente desde la pestaña **Actions**.
+
 ## Uso
 
 Elige año, mes, color o fotografía, texto de notas y acento. Ajusta orientación, dimensiones, márgenes y separación para ver cuántos calendarios caben en cada hoja. Exportar descarga `calendario_AÑO.pdf` con los doce meses y sus fechas calculadas.
