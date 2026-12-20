@@ -10,7 +10,7 @@ type CoverLayer={
   text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
 type CoverDesign={background:string; image:string|null; layers:CoverLayer[]};
-type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;photoHeight:number; calendarPadding:number; layout:'notes-grid'|'photo-header'|'photo-classic'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
+type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; layout:'notes-grid'|'photo-header'|'photo-classic'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
 const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
@@ -46,7 +46,7 @@ const freshLayer=(type:'image'|'text'):CoverLayer=>({
   type,x:50,y:50,src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
   text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',rotation:0,
 });
-const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,photoHeight:130,calendarPadding:0,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
+const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function clampNum(value:unknown,fallback:number,min:number,max:number){
   const n=Number(value);
@@ -116,6 +116,7 @@ function parseProject(raw:string|null,year:number):Project{
         height:legacyDefault?base.height:(Number.isFinite(Number(v.height))&&Number(v.height)>0?Number(v.height):base.height),
         photoHeight:legacyDefault?base.photoHeight:Math.max(60,Math.min(180,Number(v.photoHeight??v.designs[0]?.photoHeight??base.photoHeight))),
         calendarPadding:clampNum(v.calendarPadding,0,0,20),
+        centerOnSheet:v.centerOnSheet!==false,
         font:typeof v.font==='string'&&FONT_OPTIONS.some(f=>f.id===v.font)?v.font:base.font,
         accentPalette:typeof v.accentPalette==='string'&&ACCENT_PALETTE_IDS.includes(v.accentPalette)?v.accentPalette:'manual',
         year,
@@ -604,6 +605,12 @@ export default function App(){
   const [headerTool,setHeaderTool]=useState<'font'|'layout'|'orientation'|'size'|'grid'|'page'|'accent'|null>(null);
   const projectRef=useRef<Project|null>(null);
   projectRef.current=project;
+  // Keep the editor state tied to the design whose project was loaded. This
+  // prevents delayed saves from writing a previous project's settings under
+  // the currently selected design ID.
+  const projectDesignIdRef=useRef<string|null>(null);
+  const activeIdRef=useRef<string|null>(null);
+  activeIdRef.current=activeId;
   const [newYear,setNewYear]=useState(()=>new Date().getFullYear());
   const [newName,setNewName]=useState(()=>`Calendario ${new Date().getFullYear()}`);
 
@@ -625,21 +632,23 @@ export default function App(){
     const id=activeId;
     Promise.all(MONTHS.map((_,i)=>idbGet(`${id}-${i}`).catch(()=>null))).then(images=>{
       if(!alive)return;
-      setProject(p=>p?{...p,designs:p.designs.map((design,i)=>images[i]?{...design,image:URL.createObjectURL(images[i]!)}:design)}:p);
+      if(activeIdRef.current!==id)return;
+      setProject(p=>activeIdRef.current===id&&p?{...p,designs:p.designs.map((design,i)=>images[i]?{...design,image:URL.createObjectURL(images[i]!)}:design)}:p);
     });
     idbGet(`${id}-cover-bg`).catch(()=>null).then(blob=>{
       if(!alive||!blob)return;
       const url=URL.createObjectURL(blob);
-      setProject(p=>p?{...p,cover:{...p.cover,image:url}}:p);
+      if(activeIdRef.current!==id){URL.revokeObjectURL(url);return}
+      setProject(p=>activeIdRef.current===id&&p?{...p,cover:{...p.cover,image:url}}:p);
     });
     const coverIds=(projectRef.current?.cover.layers||[]).filter(l=>l.type==='image'&&!l.src).map(l=>l.id);
     if(coverIds.length){
       Promise.all(coverIds.map(layerId=>idbGet(`${id}-cover-${layerId}`).catch(()=>null))).then(blobs=>{
-        if(!alive)return;
+        if(!alive||activeIdRef.current!==id)return;
         const urls=new Map<string,string>();
         coverIds.forEach((layerId,i)=>{if(blobs[i])urls.set(layerId,URL.createObjectURL(blobs[i]!))});
         if(!urls.size)return;
-        setProject(p=>p?{...p,cover:{...p.cover,layers:p.cover.layers.map(l=>urls.has(l.id)?{...l,src:urls.get(l.id)!}:l)}}:p);
+        setProject(p=>activeIdRef.current===id&&p?{...p,cover:{...p.cover,layers:p.cover.layers.map(l=>urls.has(l.id)?{...l,src:urls.get(l.id)!}:l)}}:p);
       });
     }
     return()=>{alive=false};
@@ -662,6 +671,7 @@ export default function App(){
     const id=activeId;
     setSaved(false);
     const t=window.setTimeout(()=>{
+      if(projectDesignIdRef.current!==id||activeIdRef.current!==id)return;
       try{persistDesign(id,project,designName);setSaved(true)}
       catch{alert('No se pudo guardar el diseño en este navegador.')}
     },350);
@@ -677,9 +687,10 @@ export default function App(){
     const rows=valid?Math.max(0,Math.floor((ph-2*margin+gap)/(project.height+gap))):0;
     return {pw,ph,cols,rows,capacity:cols*rows};
   },[project]);
+  const totalPages=pages.capacity?Math.ceil(TOTAL_ITEMS/pages.capacity):0;
 
   function flushSave(){
-    if(view==='editor'&&project&&activeId){
+    if(view==='editor'&&project&&activeId&&projectDesignIdRef.current===activeId){
       try{persistDesign(activeId,project,designName)}catch{}
     }
   }
@@ -687,6 +698,7 @@ export default function App(){
   function goHome(){
     flushSave();
     setView('home');
+    projectDesignIdRef.current=null;
     setActiveId(null);
     setProject(null);
     setSelectedPage(null);
@@ -701,6 +713,7 @@ export default function App(){
     const meta=index.find(m=>m.id===id);
     if(!meta)return;
     const p=parseProject(localStorage.getItem(designKey(id)),meta.year);
+    projectDesignIdRef.current=id;
     setActiveId(id);
     setDesignName(meta.name);
     setProject(p);
@@ -737,6 +750,7 @@ export default function App(){
       saveIndex(next);
       setIndex(next);
     }catch{alert('No se pudo guardar el diseño en este navegador.');return}
+    projectDesignIdRef.current=id;
     setActiveId(id);
     setDesignName(name);
     setProject(p);
@@ -757,15 +771,18 @@ export default function App(){
       const copy:DesignMeta={id,name:`${meta.name} (copia)`,year:p.year,createdAt:now,updatedAt:now};
       localStorage.setItem(designKey(id),serializeProject(p));
       for(let i=0;i<12;i++){
-        try{const blob=await idbGet(`${meta.id}-${i}`);if(blob)await idbPut(`${id}-${i}`,blob)}catch{}
+        const blob=await idbGet(`${meta.id}-${i}`);
+        if(blob)await idbPut(`${id}-${i}`,blob);
       }
-      try{const blob=await idbGet(`${meta.id}-cover-bg`);if(blob)await idbPut(`${id}-cover-bg`,blob)}catch{}
+      const coverBlob=await idbGet(`${meta.id}-cover-bg`);
+      if(coverBlob)await idbPut(`${id}-cover-bg`,coverBlob);
       for(const layer of p.cover.layers){
         if(layer.type!=='image')continue;
-        try{const blob=await idbGet(`${meta.id}-cover-${layer.id}`);if(blob)await idbPut(`${id}-cover-${layer.id}`,blob)}catch{}
+        const blob=await idbGet(`${meta.id}-cover-${layer.id}`);
+        if(blob)await idbPut(`${id}-cover-${layer.id}`,blob);
       }
       setIndex(prev=>{const next=[copy,...prev];saveIndex(next);return next});
-    }catch{alert('No se pudo duplicar el diseño.')}
+    }catch{alert('No se pudo duplicar el diseño. Revisa el almacenamiento del navegador e inténtalo de nuevo.')}
   }
 
   async function deleteDesign(meta:DesignMeta){
@@ -971,7 +988,7 @@ export default function App(){
     if(!pages.capacity){alert('El calendario no cabe en la hoja A4 con estas dimensiones. Ajusta tamaño o márgenes.');return}
     try{
       const svgs=Array.from(document.querySelectorAll<SVGSVGElement>('.print-page-svg'));
-      if(svgs.length!==Math.ceil(TOTAL_ITEMS/pages.capacity))throw new Error('No se encontraron todas las hojas de la vista previa.');
+      if(svgs.length!==totalPages)throw new Error('No se encontraron todas las hojas de la vista previa.');
       const pdf=await PDFDocument.create(),mm=72/25.4;
       for(const svg of svgs){
         const png=await renderPagePng(svg,pages.pw,pages.ph),image=await pdf.embedPng(png),page=pdf.addPage([pages.pw*mm,pages.ph*mm]);
@@ -982,7 +999,15 @@ export default function App(){
     }catch(e){alert(`No se pudo generar el PDF: ${e instanceof Error?e.message:'error desconocido'}`)}
   }
 
-  const printPageSvg=(pageIndex:number,className='print-page-svg')=><svg className={className} style={className==='print-page-full'?{width:`${Math.min(window.innerWidth*.82,window.innerHeight*.76*pages.pw/pages.ph)}px`}:undefined} viewBox={`0 0 ${pages.pw} ${pages.ph}`} role="img" aria-label={`Vista completa de hoja ${pageIndex+1}`}><rect width={pages.pw} height={pages.ph} fill="#fff"/>{Array.from({length:Math.min(pages.capacity,TOTAL_ITEMS-pageIndex*pages.capacity)},(_,localIndex)=>{const index=pageIndex*pages.capacity+localIndex,row=Math.floor(localIndex/pages.cols),col=localIndex%pages.cols,x=project.margin+col*(project.width+project.gap),y=project.margin+row*(project.height+project.gap);return <g key={index}><svg x={x} y={y} width={project.width} height={project.height} viewBox={`0 0 400 ${400*Math.max(1,project.height)/Math.max(1,project.width)}`} preserveAspectRatio="none">{index===0?<Cover project={project} cover={project.cover}/>:<Calendar project={project} month={index-1} design={project.designs[index-1]}/>}</svg>{project.cut&&<rect x={x} y={y} width={project.width} height={project.height} fill="none" stroke="#aeb7ae" strokeWidth=".25" strokeDasharray="1 1"/>}</g>})}</svg>;
+  const printPageSvg=(pageIndex:number,className='print-page-svg')=>{
+    const count=Math.min(pages.capacity,TOTAL_ITEMS-pageIndex*pages.capacity);
+    const actualCols=pages.cols?Math.max(1,Math.min(pages.cols,count)):1,actualRows=pages.cols?Math.ceil(count/Math.max(1,pages.cols)):1;
+    const usedW=actualCols*project.width+Math.max(0,actualCols-1)*project.gap;
+    const usedH=actualRows*project.height+Math.max(0,actualRows-1)*project.gap;
+    const baseX=project.margin+(project.centerOnSheet?Math.max(0,(pages.pw-2*project.margin-usedW)/2):0);
+    const baseY=project.margin+(project.centerOnSheet?Math.max(0,(pages.ph-2*project.margin-usedH)/2):0);
+    return <svg className={className} style={className==='print-page-full'?{width:`${Math.min(window.innerWidth*.82,window.innerHeight*.76*pages.pw/pages.ph)}px`}:undefined} viewBox={`0 0 ${pages.pw} ${pages.ph}`} role="img" aria-label={`Vista completa de hoja ${pageIndex+1}`}><rect width={pages.pw} height={pages.ph} fill="#fff"/>{Array.from({length:count},(_,localIndex)=>{const index=pageIndex*pages.capacity+localIndex,row=Math.floor(localIndex/pages.cols),col=localIndex%pages.cols,x=baseX+col*(project.width+project.gap),y=baseY+row*(project.height+project.gap);return <g key={index}><svg x={x} y={y} width={project.width} height={project.height} viewBox={`0 0 400 ${400*Math.max(1,project.height)/Math.max(1,project.width)}`} preserveAspectRatio="none">{index===0?<Cover project={project} cover={project.cover}/>:<Calendar project={project} month={index-1} design={project.designs[index-1]}/>}</svg>{project.cut&&<rect x={x} y={y} width={project.width} height={project.height} fill="none" stroke="#aeb7ae" strokeWidth=".25" strokeDasharray="1 1"/>}</g>})}</svg>;
+  };
   const go=(step:number)=>{const next=((active+1+step+TOTAL_ITEMS)%TOTAL_ITEMS)-1;selectActive(next)};
 
   return (
@@ -1097,7 +1122,7 @@ export default function App(){
                 <div className="section-label"><LayoutGrid size={13}/> DISTRIBUCIÓN EN A4</div>
                 <div className="print-stats">
                   <div><strong>{pages.capacity}</strong><span>por hoja</span></div>
-                  <div><strong>{pages.capacity?Math.ceil(12/pages.capacity):'—'}</strong><span>hojas totales</span></div>
+                  <div><strong>{totalPages||'—'}</strong><span>hojas totales</span></div>
                   <div><strong>{pages.cols} × {pages.rows}</strong><span>columnas × filas</span></div>
                 </div>
                 {!pages.capacity&&<div className="error-box">El calendario excede el área imprimible.</div>}
@@ -1139,9 +1164,11 @@ export default function App(){
                   <label>Separación<input type="number" min="0" value={project.gap} onChange={e=>update('gap',Number(e.target.value))}/></label>
                 </div>
                 <label className="check-row"><input type="checkbox" checked={project.cut} onChange={e=>update('cut',e.target.checked)}/> Mostrar líneas de corte</label>
+                <label className="check-row"><input type="checkbox" checked={project.centerOnSheet} onChange={e=>update('centerOnSheet',e.target.checked)}/> Centrar elementos en la hoja</label>
+                <p className="tool-hint">Al centrar, los meses de cada hoja A4 quedan equilibrados con márgenes iguales arriba/abajo e izquierda/derecha.</p>
               </div>
               <div className="paper-preview">
-                <div className="paper-sheet"><div className="paper-grid" style={{gridTemplateColumns:`repeat(${Math.max(1,Math.min(4,pages.cols))},1fr)`}}>{Array.from({length:Math.min(12,pages.capacity)},(_,i)=><span key={i}/>)}</div></div>
+                <div className="paper-sheet"><div className="paper-grid" style={{gridTemplateColumns:`repeat(${Math.max(1,Math.min(4,pages.cols))},1fr)`,alignContent:project.centerOnSheet?'center':'start'}}>{Array.from({length:Math.min(12,pages.capacity)},(_,i)=><span key={i}/>)}</div></div>
                 <p>Previsualización de hoja A4<br/><b>{pages.pw} × {pages.ph} mm</b></p>
               </div>
               <button className="export-wide" onClick={exportPdf}><Download size={16}/> Descargar calendario PDF</button>
@@ -1397,10 +1424,10 @@ export default function App(){
         <section className="all-pages">
           <div className="all-pages-head">
             <div><div className="eyebrow">VISTA DE IMPRESIÓN</div><h2>Todas las hojas</h2><p>Revisa cómo quedará el calendario completo al imprimir.</p></div>
-            <span>{pages.capacity?Math.ceil(TOTAL_ITEMS/pages.capacity):0} hojas A4</span>
+            <span>{totalPages} hojas A4</span>
           </div>
           <div className="page-gallery">
-            {pages.capacity>0&&Array.from({length:Math.ceil(TOTAL_ITEMS/pages.capacity)},(_,pageIndex)=>(
+            {pages.capacity>0&&Array.from({length:totalPages},(_,pageIndex)=>(
               <article className="page-card" key={pageIndex} role="button" tabIndex={0} aria-label={`Abrir vista completa de hoja ${pageIndex+1}`} onClick={()=>setSelectedPage(pageIndex)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelectedPage(pageIndex)}}}>
                 <div className="page-card-top"><strong>Hoja {String(pageIndex+1).padStart(2,'0')}</strong><span>{project.orientation==='portrait'?'Vertical':'Horizontal'} · A4</span></div>
                 {printPageSvg(pageIndex)}
