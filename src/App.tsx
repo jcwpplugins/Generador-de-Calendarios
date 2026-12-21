@@ -683,8 +683,8 @@ export default function App(){
     const pw=project.orientation==='portrait'?210:297,ph=project.orientation==='portrait'?297:210;
     const margin=Math.max(0,Number.isFinite(project.margin)?project.margin:0),gap=Math.max(0,Number.isFinite(project.gap)?project.gap:0);
     const valid=Number.isFinite(project.width)&&Number.isFinite(project.height)&&project.width>0&&project.height>0;
-    const cols=valid?Math.max(0,Math.floor((pw-2*margin+gap)/(project.width+gap))):0;
-    const rows=valid?Math.max(0,Math.floor((ph-2*margin+gap)/(project.height+gap))):0;
+    const cols=valid?Math.max(1,Math.floor((pw-2*margin+gap)/(project.width+gap))):0;
+    const rows=valid?Math.max(1,Math.floor((ph-2*margin+gap)/(project.height+gap))):0;
     return {pw,ph,cols,rows,capacity:cols*rows};
   },[project]);
   const totalPages=pages.capacity?Math.ceil(TOTAL_ITEMS/pages.capacity):0;
@@ -1006,7 +1006,16 @@ export default function App(){
     const usedH=actualRows*project.height+Math.max(0,actualRows-1)*project.gap;
     const baseX=project.margin+(project.centerOnSheet?Math.max(0,(pages.pw-2*project.margin-usedW)/2):0);
     const baseY=project.margin+(project.centerOnSheet?Math.max(0,(pages.ph-2*project.margin-usedH)/2):0);
-    return <svg className={className} style={className==='print-page-full'?{width:`${Math.min(window.innerWidth*.82,window.innerHeight*.76*pages.pw/pages.ph)}px`}:undefined} viewBox={`0 0 ${pages.pw} ${pages.ph}`} role="img" aria-label={`Vista completa de hoja ${pageIndex+1}`}><rect width={pages.pw} height={pages.ph} fill="#fff"/>{Array.from({length:count},(_,localIndex)=>{const index=pageIndex*pages.capacity+localIndex,row=Math.floor(localIndex/pages.cols),col=localIndex%pages.cols,x=baseX+col*(project.width+project.gap),y=baseY+row*(project.height+project.gap);return <g key={index}><svg x={x} y={y} width={project.width} height={project.height} viewBox={`0 0 400 ${400*Math.max(1,project.height)/Math.max(1,project.width)}`} preserveAspectRatio="none">{index===0?<Cover project={project} cover={project.cover}/>:<Calendar project={project} month={index-1} design={project.designs[index-1]}/>}</svg>{project.cut&&<rect x={x} y={y} width={project.width} height={project.height} fill="none" stroke="#aeb7ae" strokeWidth=".25" strokeDasharray="1 1"/>}</g>})}</svg>;
+    const clipId=`page-clip-${className}-${pageIndex}`;
+    return (
+      <svg className={className} style={className==='print-page-full'?{width:`${Math.min(window.innerWidth*.82,window.innerHeight*.76*pages.pw/pages.ph)}px`}:undefined} viewBox={`0 0 ${pages.pw} ${pages.ph}`} overflow="hidden" role="img" aria-label={`Vista completa de hoja ${pageIndex+1}`}>
+        <defs><clipPath id={clipId}><rect width={pages.pw} height={pages.ph}/></clipPath></defs>
+        <g clipPath={`url(#${clipId})`}>
+          <rect width={pages.pw} height={pages.ph} fill="#fff"/>
+          {Array.from({length:count},(_,localIndex)=>{const index=pageIndex*pages.capacity+localIndex,row=Math.floor(localIndex/pages.cols),col=localIndex%pages.cols,x=baseX+col*(project.width+project.gap),y=baseY+row*(project.height+project.gap);return <g key={index}><svg x={x} y={y} width={project.width} height={project.height} viewBox={`0 0 400 ${400*Math.max(1,project.height)/Math.max(1,project.width)}`} preserveAspectRatio="none">{index===0?<Cover project={project} cover={project.cover}/>:<Calendar project={project} month={index-1} design={project.designs[index-1]}/>}</svg>{project.cut&&<rect x={x} y={y} width={project.width} height={project.height} fill="none" stroke="#aeb7ae" strokeWidth=".25" strokeDasharray="1 1"/>}</g>})}
+        </g>
+      </svg>
+    );
   };
   const go=(step:number)=>{const next=((active+1+step+TOTAL_ITEMS)%TOTAL_ITEMS)-1;selectActive(next)};
 
