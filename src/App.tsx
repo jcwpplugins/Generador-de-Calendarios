@@ -10,7 +10,7 @@ type CoverLayer={
   text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
 type CoverDesign={background:string; image:string|null; layers:CoverLayer[]};
-type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; layout:'notes-grid'|'photo-header'|'photo-classic'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
+type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
 const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
@@ -34,6 +34,7 @@ const ACCENT_PALETTES:AccentPalette[]=[
   {id:'vivos',label:'Vivos',description:'Alta saturación',colors:['#1e88e5','#e5397a','#22a06b','#f59e0b','#7c4dff','#00a7c4','#ff6b35','#5c940d','#d81b60','#ef6c00','#3949ab','#c62828']},
   {id:'elegantes',label:'Elegantes',description:'Profundos y sobrios',colors:['#1f4e79','#7b2d4e','#1f5c4a','#7a5410','#4a3b7c','#1f5a66','#7c3a22','#3f5a2a','#6b2f5b','#6e4a1f','#33415c','#7a2323']},
   {id:'tierra',label:'Tierra',description:'Cálidos y naturales',colors:['#5b7a8c','#a65d57','#6f8a5e','#b0894f','#8a6f9e','#4f8a86','#b26b45','#7a8f5a','#9c5f7a','#a87b4f','#6b7a8f','#8f4b3f']},
+  {id:'lavender',label:'Lavanda',description:'Tonos malva y violeta',colors:['#8a3fc0','#9a44c7','#7d4bd1','#a64bc9','#7546c7','#9143bd','#8350d4','#9f47bf','#7f3fb4','#9660d6','#7240b8','#a34ec4']},
 ];
 const ACCENT_PALETTE_IDS=['manual',...ACCENT_PALETTES.map(p=>p.id)];
 const LEGACY_KEY='mundo-inicial.calendar.v1';
@@ -111,7 +112,7 @@ function parseProject(raw:string|null,year:number):Project{
       return {
         ...base,
         ...v,
-        layout:(v.layout==='photo-header'||v.layout==='photo-classic')?v.layout:'notes-grid',
+        layout:(v.layout==='photo-header'||v.layout==='photo-classic'||v.layout==='school-banner'||v.layout==='festive')?v.layout:'notes-grid',
         width:legacyDefault?base.width:(Number.isFinite(Number(v.width))&&Number(v.width)>0?Number(v.width):base.width),
         height:legacyDefault?base.height:(Number.isFinite(Number(v.height))&&Number(v.height)>0?Number(v.height):base.height),
         photoHeight:legacyDefault?base.photoHeight:Math.max(60,Math.min(180,Number(v.photoHeight??v.designs[0]?.photoHeight??base.photoHeight))),
@@ -246,6 +247,42 @@ function tintHex(hex:string,strength=.16){
   const n=match?parseInt(match[1],16):0xe0654f;
   const channels=[n>>16&255,n>>8&255,n&255].map(v=>Math.round(v*strength+255*(1-strength)));
   return '#'+channels.map(v=>v.toString(16).padStart(2,'0')).join('');
+}
+function hexRgb(hex:string,fallback=0x7a45d8){
+  const match=/^#?([0-9a-f]{6})$/i.exec((hex||'').trim());
+  const n=match?parseInt(match[1],16):fallback;
+  return [n>>16&255,n>>8&255,n&255] as [number,number,number];
+}
+// Oscurece un color mezclándolo con tinta azulada (textos y sombras con contraste).
+function shadeHex(hex:string,strength=.2){
+  const ink=[26,20,46],rgb=hexRgb(hex);
+  return '#'+rgb.map((v,i)=>Math.round(v*(1-strength)+ink[i]*strength).toString(16).padStart(2,'0')).join('');
+}
+function hslOf(hex:string):[number,number,number]{
+  const [r,g,b]=hexRgb(hex).map(v=>v/255);
+  const max=Math.max(r,g,b),min=Math.min(r,g,b),l=(max+min)/2,d=max-min;
+  if(!d)return [0,0,Math.round(l*100)];
+  const s=d/(1-Math.abs(2*l-1));
+  let h=max===r?((g-b)/d)%6:max===g?(b-r)/d+2:(r-g)/d+4;
+  h=Math.round(h*60);if(h<0)h+=360;
+  return [h,Math.round(s*100),Math.round(l*100)];
+}
+function hslHex(h:number,s:number,l:number){
+  h=((h%360)+360)%360;s=Math.max(0,Math.min(100,s))/100;l=Math.max(0,Math.min(100,l))/100;
+  const c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs((h/60)%2-1)),m=l-c/2;
+  const [r,g,b]=h<60?[c,x,0]:h<120?[x,c,0]:h<180?[0,c,x]:h<240?[0,x,c]:h<300?[x,0,c]:[c,0,x];
+  return '#'+[r,g,b].map(v=>Math.round((v+m)*255).toString(16).padStart(2,'0')).join('');
+}
+const clampPct=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
+function lumaOf(hex:string){
+  const lin=hexRgb(hex).map(v=>{const c=v/255;return c<=.03928?c/12.92:Math.pow((c+.055)/1.055,2.4)});
+  return lin[0]*.2126+lin[1]*.7152+lin[2]*.0722;
+}
+// Oscurece un color HSL lo justo para que el texto blanco o los números sobre blanco se lean bien.
+function readableInk(h:number,s:number,l:number,targetLuma=.3,floorL=36){
+  let ll=l;
+  while(ll>floorL&&lumaOf(hslHex(h,s,ll))>targetLuma)ll-=2;
+  return hslHex(h,s,ll);
 }
 function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLayer}:{project:Project;cover:CoverDesign;small?:boolean;selectedLayerId?:string|null;onSelectLayer?:(id:string)=>void;onMoveLayer?:(id:string,patch:Partial<CoverLayer>)=>void}){
   const viewHeight=400*Math.max(1,project.height)/Math.max(1,project.width);
@@ -399,6 +436,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
   const font=fontFor(project.font);
   const fontBody=font.body;
   const fontHeading=font.heading;
+  const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
   // Padding (en mm) aplicado solo al área del calendario debajo de la fotografía; la foto y la portada no se modifican.
   const lowerTop=photoH,lowerH=Math.max(1,viewHeight-photoH);
   const padUnits=Math.max(0,Math.min(Number(project.calendarPadding)||0,20))*(400/Math.max(1,project.width));
@@ -509,6 +547,219 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
       </svg>
     );
   }
+  if(project.layout==='school-banner'){
+    const lower=viewHeight-photoH;
+    const f=Math.max(.78,Math.min(1.12,lower/249));
+    const headerBg=tintHex(accent,.26),sundayBg=tintHex(accent,.14),gridLine=tintHex(accent,.38),gridBorder=tintHex(accent,.55),bannerBg=tintHex(accent,.2),yearInk=tintHex(accent,.55);
+    const rows=Math.max(4,Math.ceil(cells.length/7));
+    // Banda del mes: pill celeste con destellos amarillos.
+    const bannerH=lower*.105,bannerMid=photoH+lower*.107,bannerW=Math.min(280,400*.68),bannerX=(400-bannerW)/2;
+    // Tabla a todo el ancho con cabecera y domingo resaltado.
+    const gridLeft=14,gridRight=386,gridW=gridRight-gridLeft,colW=gridW/7,corner=5*f;
+    const gridTop=photoH+lower*.19,gridBottom=photoH+lower*.785,headH=15.5*f,rowH=(gridBottom-gridTop-headH)/rows;
+    const headerPath=`M ${gridLeft} ${gridTop+headH} V ${gridTop+corner} Q ${gridLeft} ${gridTop} ${gridLeft+corner} ${gridTop} H ${gridRight-corner} Q ${gridRight} ${gridTop} ${gridRight} ${gridTop+corner} V ${gridTop+headH} Z`;
+    // Caja de notas redondeada con chip y líneas guía.
+    const notesTop=photoH+lower*.815,notesBottom=photoH+lower*.985,notesH=notesBottom-notesTop;
+    const label=design.notes||'Nota:';
+    const chipH=Math.max(9*f,Math.min(16,notesH*.27)),chipW=Math.min(170,Math.max(34,label.length*4.8+16)*f),chipX=gridLeft+9,chipY=notesTop+notesH*.13;
+    const line1Y=chipY+chipH*.62;
+    const sparkle=(x:number,dir:1|-1)=>(
+      <g stroke="#f2c230" strokeWidth={2.2*f} strokeLinecap="round">
+        <line x1={x} y1={bannerMid-6.5*f} x2={x+dir*4*f} y2={bannerMid-11.5*f}/>
+        <line x1={x-dir*2*f} y1={bannerMid} x2={x+dir*6.5*f} y2={bannerMid}/>
+        <line x1={x} y1={bannerMid+6.5*f} x2={x+dir*4*f} y2={bannerMid+11.5*f}/>
+      </g>
+    );
+    return (
+      <svg className={'calendar-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
+        <rect width="400" height={viewHeight} fill={design.color}/>
+        {photo}
+        <g transform={lowerTransform}>
+        <rect x={bannerX} y={bannerMid-bannerH/2} width={bannerW} height={bannerH} rx={bannerH/2} fill={bannerBg}/>
+        {sparkle(bannerX-5*f,-1)}
+        {sparkle(bannerX+bannerW+5*f,1)}
+        <text x="200" y={bannerMid+6.6*f} textAnchor="middle" fontFamily={fontHeading} fontWeight="800">
+          <tspan fontSize={19*f} fill={accent}>{MONTHS[month].toUpperCase()}</tspan>
+          <tspan fontSize={14*f} fill={yearInk} dx={7*f}>{project.year}</tspan>
+        </text>
+        <path d={headerPath} fill={headerBg}/>
+        {Array.from({length:rows},(_,row)=><rect key={row} x={gridLeft} y={gridTop+headH+row*rowH} width={colW} height={rowH} fill={sundayBg}/>)}
+        {Array.from({length:6},(_,i)=><line key={`v${i}`} x1={gridLeft+(i+1)*colW} x2={gridLeft+(i+1)*colW} y1={gridTop} y2={gridBottom} stroke={gridLine} strokeWidth={0.6*f}/>)}
+        {Array.from({length:rows-1},(_,i)=><line key={`h${i}`} x1={gridLeft} x2={gridRight} y1={gridTop+headH+(i+1)*rowH} y2={gridTop+headH+(i+1)*rowH} stroke={gridLine} strokeWidth={0.6*f}/>)}
+        <line x1={gridLeft} x2={gridRight} y1={gridTop+headH} y2={gridTop+headH} stroke={gridLine} strokeWidth={0.6*f}/>
+        {WEEKDAYS.map((day,i)=><text key={day} x={gridLeft+(i+.5)*colW} y={gridTop+headH*.72} textAnchor="middle" fontFamily={fontBody} fontWeight="700" fontSize={9.3*f} fill={i===0?accent:'#3d3a38'}>{day.toUpperCase()}</text>)}
+        {cells.map((day,i)=>{
+          if(day===null)return null;
+          const col=i%7,row=Math.floor(i/7),x=gridLeft+col*colW,y=gridTop+headH+row*rowH;
+          const sunday=col===0,holiday=holidayFor(day),isHoliday=!!holiday;
+          const hFont=holiday?holidayFont(colW,4.2*f,holiday):0;
+          return <g key={i}>
+            {holiday&&<title>{holiday.name}</title>}
+            <text x={x+colW/2} y={y+rowH*(isHoliday?.4:.64)} textAnchor="middle" fontFamily={fontBody} fontWeight={sunday||isHoliday?'700':'600'} fontSize={10.4*f} fill={sunday||isHoliday?accent:'#3d3a38'}>{day}</text>
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={y+rowH*.64+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
+          </g>;
+        })}
+        <rect x={gridLeft} y={gridTop} width={gridW} height={gridBottom-gridTop} rx={corner} fill="none" stroke={gridBorder} strokeWidth={1.1*f}/>
+        <rect x={gridLeft} y={notesTop} width={gridW} height={notesH} rx={corner} fill="none" stroke={gridLine} strokeWidth={0.9*f}/>
+        <rect x={chipX} y={chipY} width={chipW} height={chipH} rx={chipH/2} fill={accent}/>
+        <text x={chipX+chipW/2} y={chipY+chipH*.73} textAnchor="middle" fontFamily={fontBody} fontWeight="700" fontSize={7.8*f} fill="#fff">{label}</text>
+        <line x1={chipX+chipW+6*f} x2={gridRight-10} y1={line1Y} y2={line1Y} stroke={gridLine} strokeWidth={0.6*f}/>
+        <line x1={gridLeft+10} x2={gridRight-10} y1={notesTop+notesH*.61} y2={notesTop+notesH*.61} stroke={gridLine} strokeWidth={0.6*f}/>
+        <line x1={gridLeft+10} x2={gridRight-10} y1={notesTop+notesH*.86} y2={notesTop+notesH*.86} stroke={gridLine} strokeWidth={0.6*f}/>
+        </g>
+      </svg>
+    );
+  }
+  if(project.layout==='festive'){
+    // Diseño tipo tarjeta: año y mes arriba a la izquierda, calendario debajo,
+    // fotografía enmarcada a la derecha y tarjeta de notas al pie.
+    // La paleta del mes tiñe fondo, píldora, cabecera, bordes y acentos; los domingos y festivos usan un tono análogo de contraste.
+    const [ah,as_,al]=hslOf(accent);
+    const primary=readableInk(ah,clampPct(Math.max(as_,62),0,92),clampPct(al-4,42,52),.22,30);
+    const monthLight=hslHex(ah,clampPct(Math.max(as_,56),0,88),clampPct(al+1,50,58));
+    const monthDeep=hslHex(ah,clampPct(Math.max(as_,60),0,90),clampPct(al-9,36,46));
+    const accent2=readableInk((ah+54)%360,clampPct(Math.max(as_+8,74),0,96),clampPct(al,44,54),.26,38);
+    const borderCol=hslHex(ah,clampPct(Math.max(as_*.92,48),0,82),clampPct(al+2,50,57));
+    const headTop=hslHex(ah,clampPct(Math.max(as_*.94,46),0,82),clampPct(al+6,54,60));
+    const headBottom=hslHex(ah,clampPct(Math.max(as_,50),0,86),clampPct(al,48,53));
+    const lineCol=hslHex((ah+10)%360,clampPct(Math.max(as_,70),0,92),54);
+    const ink=shadeHex(primary,.78);
+    const bgSoft=tintHex(primary,.075),bgMid=tintHex(primary,.2),bgDeep=tintHex(primary,.34);
+    const gridLine=tintHex(primary,.22);
+    const bgId=`${uid}-festive-bg`,pillId=`${uid}-festive-pill`,headId=`${uid}-festive-head`,chipId=`${uid}-festive-chip`,gridClipId=`${uid}-festive-grid`,bodyClipId=`${uid}-festive-body`,photoClipId=`${uid}-festive-photo`,softId=`${uid}-festive-soft`;
+    // Todo se deriva de una lámina de referencia de 400 × 320: el ancho es fijo y la altura se escala con la hoja.
+    const sy=viewHeight/320,fs=Math.max(.82,Math.min(1.2,sy));
+    const notesLeft=8,notesRight=392,notesW=notesRight-notesLeft;
+    const notesBottom=299.8*sy,notesH=61.6*sy,notesTop=notesBottom-notesH,notesR=Math.min(17,notesH*.24);
+    const gridLeft=12,gridRight=222.5,gridW=gridRight-gridLeft,bw=2,colW=(gridW-bw*2)/7;
+    const gridTop=96.2*sy,gridBottom=225.2*sy,gridH=gridBottom-gridTop,corner=Math.max(8,Math.min(10.5,10.2*sy+.6)),bodyR=Math.max(6,Math.min(8.2,corner*.76));
+    const headH=Math.min(21.9*sy,gridH*.24),bodyTop=gridTop+headH,bodyH=gridBottom-bw-bodyTop;
+    const bodyPath=`M ${gridLeft+bw} ${gridBottom-bw} V ${bodyTop+bodyR} Q ${gridLeft+bw} ${bodyTop} ${gridLeft+bw+bodyR} ${bodyTop} H ${gridRight-bw-bodyR} Q ${gridRight-bw} ${bodyTop} ${gridRight-bw} ${bodyTop+bodyR} V ${gridBottom-bw} Z`;
+    const photoLeft=229.5,photoTop=11.4*sy,photoBottom=230.4*sy,photoW=161,photoHFrame=photoBottom-photoTop,frameR=Math.max(5,Math.min(9,5.8*sy)),innerPad=3.3*Math.max(.95,Math.min(1.05,fs));
+    const innerX=photoLeft+innerPad,innerY=photoTop+innerPad,innerW=photoW-innerPad*2,innerH=photoHFrame-innerPad*2,innerR=Math.max(3.6,frameR-innerPad*.72);
+    const leftCenter=124,yearBaseline=48.6*sy,yearSize=46*Math.min(1.18,fs);
+    const pillW=Math.min(182,156*Math.min(1.12,Math.max(.94,fs))),pillX=leftCenter-pillW/2,pillTop=57*sy,pillH=30.5*sy;
+    const monthText=MONTHS[month].toUpperCase();
+    const monthBase=monthText.length>9?17.5:monthText.length===9?20:monthText.length===8?22:monthText.length===7?25:27.5;
+    const monthSize=monthBase*Math.min(1.16,Math.max(.9,sy));
+    const rawLabel=design.notes&&design.notes!=='Nota:'?design.notes:'Notas';
+    const label=(/[:：]$/.test(rawLabel.trim())?rawLabel.trim():`${rawLabel.trim()}:`).toUpperCase();
+    const lead=(new Date(project.year,month,1).getDay()+6)%7;
+    const daysInMonth=new Date(project.year,month+1,0).getDate();
+    const rows=Math.max(4,Math.min(6,Math.ceil((lead+daysInMonth)/7)));
+    const rowH=bodyH/rows;
+    const weekNames=['LUN','MAR','MIÉ','JUE','VIE','SÁB','DOM'];
+    const weekSize=Math.max(8,Math.min(10.1,colW*.34));
+    const daySize=Math.max(7.2,Math.min(12.5,rowH*.48));
+    const chipH=Math.max(11,Math.min(17.5,notesH*.23)),chipFont=Math.max(7.5,Math.min(13,chipH*.84));
+    const chipX=notesLeft+41*Math.max(.9,Math.min(1.06,fs)),chipY=notesTop+notesH*.025;
+    const maxChipW=notesW-60,fitChip=Math.min(1,(maxChipW-chipFont*1.15)/Math.max(1,label.length*chipFont*.66)),chipFontFit=chipFont*fitChip;
+    const chipW=Math.min(maxChipW,Math.max(34,label.length*chipFontFit*.66+chipFontFit*1.15));
+    const lineX1=notesLeft+55,lineX2=notesRight-36.5;
+    const heartX=notesRight-16.5,heartY=notesTop+notesH*.345,heartS=Math.max(.84,Math.min(.95,notesH/70));
+    const pencilW=Math.min(25,Math.max(18,21.5*fs)),pencilL=Math.max(30,notesH-4.5*Math.min(1.1,fs));
+    const erL=pencilL*.19,ferL=pencilL*.115,bodyY=erL+ferL,bodyL=pencilL*.44,woodY=bodyY+bodyL,woodTip=pencilL*.935,hw=pencilW/2;
+    const pencilX=29,pencilY=notesTop+1.2*Math.min(1.1,fs);
+    const waveS=viewHeight/320;
+    return (
+      <svg className={'calendar-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
+        <defs>
+          <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor={bgSoft}/>
+            <stop offset=".5" stopColor={bgMid}/>
+            <stop offset="1" stopColor={bgDeep}/>
+          </linearGradient>
+          <linearGradient id={pillId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={monthLight}/>
+            <stop offset="1" stopColor={monthDeep}/>
+          </linearGradient>
+          <linearGradient id={headId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={headTop}/>
+            <stop offset="1" stopColor={headBottom}/>
+          </linearGradient>
+          <linearGradient id={chipId} x1="0" y1="0" x2="1" y2=".2">
+            <stop offset="0" stopColor={headTop}/>
+            <stop offset="1" stopColor={monthDeep}/>
+          </linearGradient>
+          <filter id={softId} x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation={Math.max(1.6,2.3*sy)}/></filter>
+          <clipPath id={gridClipId}><rect x={gridLeft} y={gridTop} width={gridW} height={gridH} rx={corner}/></clipPath>
+          <clipPath id={bodyClipId}><path d={bodyPath}/></clipPath>
+          <clipPath id={photoClipId}><rect x={innerX} y={innerY} width={innerW} height={innerH} rx={innerR}/></clipPath>
+        </defs>
+        <rect width="400" height={viewHeight} fill={`url(#${bgId})`}/>
+        <g transform={`scale(1 ${waveS})`}>
+          <path d="M0 0 H128 C104 14 72 18 42 30 C24 38 10 46 0 56 Z" fill={bgDeep} opacity=".62"/>
+          <path d="M400 0 H332 C352 12 376 20 400 26 Z" fill={bgDeep} opacity=".5"/>
+          <path d="M0 0 H228 C200 22 182 40 143 50 C94 62 58 72 34 108 C18 132 8 160 0 190 Z" fill="#fff" opacity=".4"/>
+          <path d="M0 80 C58 54 112 48 170 26 C212 10 244 0 286 0 H0 Z" fill="#fff" opacity=".28"/>
+          <path d="M0 214 C50 196 102 202 150 230 C204 261 262 278 318 262 C348 254 376 244 400 232 V320 H0 Z" fill={bgMid} opacity=".8"/>
+          <path d="M0 268 C58 250 112 258 166 280 C228 304 306 312 400 272 V320 H0 Z" fill={bgDeep} opacity=".78"/>
+          <path d="M400 0 H330 C350 26 366 46 384 64 C392 72 397 78 400 84 Z" fill="#fff" opacity=".28"/>
+        </g>
+        <text x={leftCenter} y={yearBaseline} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={yearSize} letterSpacing="-1.6" fill={primary}>{project.year}</text>
+        <rect x={pillX} y={pillTop} width={pillW} height={pillH} rx={pillH/2} fill={`url(#${pillId})`}/>
+        <text x={leftCenter} y={pillTop+pillH/2+monthSize*.34} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={monthSize} fill="#fff" letterSpacing=".4">{monthText}</text>
+        {/* Marco de fotografía */}
+        <rect x={photoLeft+2.5} y={photoTop+3.5} width={photoW} height={photoHFrame} rx={frameR} fill={primary} opacity=".3" filter={`url(#${softId})`}/>
+        <rect x={photoLeft-2} y={photoTop-2} width={photoW+4} height={photoHFrame+4} rx={frameR+2} fill="#fff" opacity=".5"/>
+        <rect x={photoLeft} y={photoTop} width={photoW} height={photoHFrame} rx={frameR} fill="#fff"/>
+        <g clipPath={`url(#${photoClipId})`}>
+          <rect x={innerX} y={innerY} width={innerW} height={innerH} fill={tintHex(primary,.18)}/>
+          {design.image
+            ?<g transform={`translate(${innerX} ${innerY})`}><foreignObject x="0" y="0" width={innerW} height={innerH}><div style={{width:'100%',height:'100%',backgroundImage:`url("${design.image}")`,backgroundSize:'cover',backgroundPosition:`${design.imageX}% ${design.imageY}%`}}/></foreignObject></g>
+            :<g fill={tintHex(primary,.4)}><circle cx={innerX+innerW*.68} cy={innerY+innerH*.2} r={innerW*.11}/><path d={`M ${innerX} ${innerY+innerH} L ${innerX+innerW*.34} ${innerY+innerH*.5} L ${innerX+innerW*.58} ${innerY+innerH*.74} L ${innerX+innerW*.78} ${innerY+innerH*.56} L ${innerX+innerW} ${innerY+innerH} Z`}/></g>}
+        </g>
+        {/* Tabla del mes (lunes primero) */}
+        <rect x={gridLeft+2.5} y={gridTop+3.5} width={gridW} height={gridH} rx={corner} fill={primary} opacity=".3" filter={`url(#${softId})`}/>
+        <rect x={gridLeft-2} y={gridTop-2} width={gridW+4} height={gridH+4} rx={corner+2} fill="#fff" opacity=".5"/>
+        <g clipPath={`url(#${gridClipId})`}>
+          <rect x={gridLeft} y={gridTop} width={gridW} height={gridH} fill={borderCol}/>
+          <rect x={gridLeft+bw} y={gridTop+bw} width={gridW-bw*2} height={headH} fill={`url(#${headId})`}/>
+          <path d={bodyPath} fill="#fff"/>
+          <g clipPath={`url(#${bodyClipId})`}>
+            {Array.from({length:rows-1},(_,i)=><line key={`h${i}`} x1={gridLeft+bw} x2={gridRight-bw} y1={bodyTop+(i+1)*rowH} y2={bodyTop+(i+1)*rowH} stroke={gridLine} strokeWidth=".9"/>)}
+            {Array.from({length:6},(_,i)=><line key={`v${i}`} x1={gridLeft+bw+(i+1)*colW} x2={gridLeft+bw+(i+1)*colW} y1={bodyTop} y2={gridBottom-bw} stroke={gridLine} strokeWidth=".9"/>)}
+          </g>
+        </g>
+        {weekNames.map((day,i)=><text key={day} x={gridLeft+bw+(i+.5)*colW} y={gridTop+(headH+bw)/2+weekSize*.34} textAnchor="middle" fontFamily={fontBody} fontWeight="800" fontSize={weekSize} fill={i===6?'#ffdf4d':'#fff'} letterSpacing=".5">{day}</text>)}
+        {Array.from({length:rows*7},(_,i)=>{
+          const day=i-lead+1;
+          if(day<1||day>daysInMonth)return null;
+          const col=i%7,row=Math.floor(i/7),cx=gridLeft+bw+(col+.5)*colW,cy=bodyTop+row*rowH;
+          const holiday=holidayFor(day),isHoliday=!!holiday,hot=col===6||isHoliday;
+          return <g key={i}>
+            {holiday&&<title>{holiday.name}</title>}
+            <text x={cx} y={cy+rowH/2+daySize*.35} textAnchor="middle" fontFamily={fontBody} fontWeight={hot?'800':'700'} fontSize={daySize} fill={hot?accent2:ink}>{day}</text>
+          </g>;
+        })}
+        {/* Tarjeta de notas */}
+        <rect x={notesLeft+2.5} y={notesTop+3.5} width={notesW} height={notesH} rx={notesR} fill={primary} opacity=".24" filter={`url(#${softId})`}/>
+        <rect x={notesLeft-2} y={notesTop-2} width={notesW+4} height={notesH+4} rx={notesR+2} fill="#fff" opacity=".5"/>
+        <rect x={notesLeft} y={notesTop} width={notesW} height={notesH} rx={notesR} fill="#fff"/>
+        <g transform={`translate(${pencilX} ${pencilY}) rotate(-22)`}>
+          {/* Goma rosada */}
+          <path d={`M ${-hw} ${erL} V ${hw*.5} Q ${-hw} 0 0 0 Q ${hw} 0 ${hw} ${hw*.5} V ${erL} Z`} fill="#fb7dc0" stroke={ink} strokeWidth="1.05" strokeLinejoin="round"/>
+          <path d={`M ${-hw+3.2} ${Math.min(erL-2.6,8.5)} Q ${-hw+4.6} 2.6 -1.2 2.3`} fill="none" stroke="#ffb5dd" strokeWidth="1.7" strokeLinecap="round"/>
+          {/* Virola metálica */}
+          <rect x={-hw} y={erL} width={pencilW} height={ferL} fill="#e4e6e8" stroke={ink} strokeWidth="1.05"/>
+          <rect x={-hw+2.1} y={erL+.9} width={pencilW-4.2} height={Math.max(1.2,ferL-1.8)} fill="#f9fafb" opacity=".9"/>
+          {/* Cuerpo amarillo */}
+          <rect x={-hw} y={bodyY} width={pencilW} height={bodyL} fill="#ffcb2c" stroke={ink} strokeWidth="1.05"/>
+          <rect x={-hw+.9} y={bodyY+.9} width={pencilW*.22} height={bodyL-1.8} fill="#f79a0b" opacity=".92"/>
+          <rect x={hw-pencilW*.28} y={bodyY+.9} width={pencilW*.13} height={bodyL-1.8} fill="#ffe167" opacity=".9"/>
+          {/* Madera con borde festoneado y punta */}
+          <path d={`M ${-hw} ${woodY} Q ${-hw*.62} ${woodY-pencilL*.035} ${-hw*.3} ${woodY} Q 0 ${woodY-pencilL*.052} ${hw*.3} ${woodY} Q ${hw*.62} ${woodY-pencilL*.035} ${hw} ${woodY} L ${hw*.3} ${woodTip} H ${-hw*.3} Z`} fill="#f5cf9d" stroke={ink} strokeWidth="1.05" strokeLinejoin="round"/>
+          <path d={`M ${-hw*.3} ${woodTip} L 0 ${pencilL} L ${hw*.3} ${woodTip} Z`} fill="#231d2b" stroke={ink} strokeWidth="1.05" strokeLinejoin="round"/>
+        </g>
+        <rect x={chipX} y={chipY} width={chipW} height={chipH} rx={chipH/2} fill={`url(#${chipId})`}/>
+        <text x={chipX+chipW/2} y={chipY+chipH/2+chipFontFit*.34} textAnchor="middle" fontFamily={fontBody} fontWeight="800" fontSize={chipFontFit} fill="#fff" letterSpacing=".4">{label}</text>
+        {[.351,.572,.776].map((ratio,i)=><line key={i} x1={lineX1} x2={lineX2} y1={notesTop+notesH*ratio} y2={notesTop+notesH*ratio} stroke={lineCol} strokeWidth="1.7" strokeLinecap="round" strokeDasharray=".1 3.8"/>)}
+        <g transform={`translate(${heartX} ${heartY}) scale(${heartS})`}>
+          <path d="M0 9 C-13 0 -14 -9 -8 -13 C-3 -16 0 -12 0 -8 C0 -12 3 -16 8 -13 C14 -9 13 0 0 9 Z" fill="#fff" stroke={primary} strokeWidth="2.8" strokeLinejoin="round"/>
+        </g>
+      </svg>
+    );
+  }
   const panelTop=photoH+12,panelBottom=viewHeight-14,panelLeft=165,panelW=210,panelH=panelBottom-panelTop;
   const rows=Math.max(4,Math.ceil(cells.length/7));
   const headH=22,gridH=panelH-headH-8,rowH=gridH/rows;
@@ -548,7 +799,7 @@ function AccentPalettePicker({value,current,onSelect}:{value:string;current:stri
   return (
     <div className="accent-palettes" role="radiogroup" aria-label="Paletas de color de acento">
       {options.map(p=>(
-        <button key={p.id} type="button" role="radio" aria-checked={value===p.id} className={'accent-palette'+(value===p.id?' selected':'')+(p.id==='manual'?' accent-palette-manual':'')} onClick={()=>onSelect(p.id)}>
+        <button key={p.id} type="button" role="radio" aria-checked={value===p.id} className={'accent-palette'+(value===p.id?' selected':'')+(p.id==='manual'?' accent-palette-manual':'')+(p.id==='lavender'?' accent-palette-lavender':'')} onClick={()=>onSelect(p.id)}>
           <span className="accent-palette-head"><strong>{p.label}</strong>{value===p.id&&<Check size={13}/>}</span>
           <span className="accent-palette-desc">{p.description}</span>
           <span className="accent-palette-swatches" aria-hidden="true">{p.colors.map((c,i)=><i key={i} style={{background:c}}/>)}</span>
@@ -874,6 +1125,18 @@ export default function App(){
     setProject(p=>p?{...p,accentPalette:palette.id,designs:p.designs.map((d,i)=>({...d,accent:palette.colors[i]}))}:p);
   }
 
+  // El diseño Festivo luce su paleta lavanda cuando el proyecto aún conserva el acento de fábrica.
+  function chooseLayout(value:Project['layout']){
+    const lavender=ACCENT_PALETTES.find(p=>p.id==='lavender');
+    setProject(p=>{
+      if(!p)return p;
+      if(value==='festive'&&lavender&&p.accentPalette==='manual'&&p.designs.every(d=>(d.accent||'#5697d2')==='#5697d2')){
+        return {...p,layout:value,accentPalette:'lavender',designs:p.designs.map((d,i)=>({...d,accent:lavender.colors[i]}))};
+      }
+      return {...p,layout:value};
+    });
+  }
+
   function updateCover(patch:Partial<CoverDesign>){
     setProject(p=>p?{...p,cover:{...p.cover,...patch}}:p);
   }
@@ -1018,6 +1281,8 @@ export default function App(){
     );
   };
   const go=(step:number)=>{const next=((active+1+step+TOTAL_ITEMS)%TOTAL_ITEMS)-1;selectActive(next)};
+  const factoryAccent=project.accentPalette==='manual'&&project.designs.every(d=>(d.accent||'#5697d2')==='#5697d2');
+  const lavenderPreview=ACCENT_PALETTES.find(p=>p.id==='lavender')?.colors;
 
   return (
     <div className="app-shell editor-shell">
@@ -1058,7 +1323,7 @@ export default function App(){
           </div>
           <div className="header-tool-wrap">
             <button type="button" className={'header-tool-btn'+(headerTool==='layout'?' active':'')} aria-label="Diseño del calendario" aria-expanded={headerTool==='layout'} title="Diseño del calendario" onClick={()=>setHeaderTool(t=>t==='layout'?null:'layout')}><LayoutTemplate size={17}/></button>
-            {headerTool==='layout'&&<div className="editor-popover" role="dialog" aria-label="Diseño del calendario">
+            {headerTool==='layout'&&<div className="editor-popover editor-popover-layout" role="dialog" aria-label="Diseño del calendario">
               <div className="panel-head">
                 <div className="settings-title"><div className="settings-icon"><LayoutTemplate size={18}/></div><div><div className="eyebrow">CONFIGURACIÓN GENERAL</div><h3>Diseño</h3></div></div>
                 <button type="button" className="panel-close" aria-label="Cerrar diseño del calendario" onClick={()=>setHeaderTool(null)}><X size={16}/></button>
@@ -1066,12 +1331,15 @@ export default function App(){
               <div className="setting-block">
                 <div className="section-label"><LayoutTemplate size={13}/> DISEÑO DEL CALENDARIO</div>
                 <div className="layout-thumbs" role="radiogroup" aria-label="Diseño global del calendario">
-                  {([['notes-grid','Nota lateral'],['photo-header','Fotografía superior'],['photo-classic','Clásico']] as const).map(([value,label])=>(
-                    <button key={value} type="button" role="radio" aria-checked={project.layout===value} aria-label={`Diseño ${label}`} className={'layout-thumb'+(project.layout===value?' selected':'')} onClick={()=>update('layout',value)}>
-                      <span className="layout-thumb-frame" style={{aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}><Calendar project={{...project,layout:value}} month={previewMonth} design={d} small/></span>
-                      <span className="layout-thumb-label">{label}</span>
-                    </button>
-                  ))}
+                  {([['notes-grid','Nota lateral'],['photo-header','Fotografía superior'],['photo-classic','Clásico'],['school-banner','Banner escolar'],['festive','Festivo']] as const).map(([value,label])=>{
+                    const previewDesign=value==='festive'&&factoryAccent&&lavenderPreview?{...d,accent:lavenderPreview[previewMonth]}:d;
+                    return (
+                      <button key={value} type="button" role="radio" aria-checked={project.layout===value} aria-label={`Diseño ${label}`} className={'layout-thumb'+(project.layout===value?' selected':'')} onClick={()=>chooseLayout(value)}>
+                        <span className="layout-thumb-frame" style={{aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}><Calendar project={{...project,layout:value}} month={previewMonth} design={previewDesign} small/></span>
+                        <span className="layout-thumb-label">{label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
                 <label className="photo-height">
                   <span>Altura de fotografía <strong>{Math.round(project.photoHeight/3)}%</strong></span>
