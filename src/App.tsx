@@ -630,11 +630,10 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const borderCol=hslHex(ah,clampPct(Math.max(as_*.92,48),0,82),clampPct(al+2,50,57));
     const headTop=hslHex(ah,clampPct(Math.max(as_*.94,46),0,82),clampPct(al+6,54,60));
     const headBottom=hslHex(ah,clampPct(Math.max(as_,50),0,86),clampPct(al,48,53));
-    const lineCol=hslHex((ah+10)%360,clampPct(Math.max(as_,70),0,92),54);
+    const lineCol=hslHex((ah+10)%360,clampPct(Math.max(as_*.62,40),0,70),clampPct(al+30,70,80));
     const ink=shadeHex(primary,.78);
-    const bgSoft=tintHex(primary,.075),bgMid=tintHex(primary,.2),bgDeep=tintHex(primary,.34);
     const gridLine=tintHex(primary,.22);
-    const bgId=`${uid}-festive-bg`,pillId=`${uid}-festive-pill`,headId=`${uid}-festive-head`,chipId=`${uid}-festive-chip`,gridClipId=`${uid}-festive-grid`,bodyClipId=`${uid}-festive-body`,photoClipId=`${uid}-festive-photo`,softId=`${uid}-festive-soft`;
+    const pillId=`${uid}-festive-pill`,headId=`${uid}-festive-head`,chipId=`${uid}-festive-chip`,gridClipId=`${uid}-festive-grid`,bodyClipId=`${uid}-festive-body`,photoClipId=`${uid}-festive-photo`;
     // Todo se deriva de una lámina de referencia de 400 × 320: el ancho es fijo y la altura se escala con la hoja.
     const sy=viewHeight/320,fs=Math.max(.82,Math.min(1.2,sy));
     const notesLeft=8,notesRight=392,notesW=notesRight-notesLeft;
@@ -668,23 +667,23 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const weekSize=Math.max(8,Math.min(10.1,colW*.34));
     const daySize=Math.max(7.2,Math.min(12.5,rowH*.48));
     const chipH=Math.max(11,Math.min(17.5,notesH*.23)),chipFont=Math.max(7.5,Math.min(13,chipH*.84));
-    const chipX=notesLeft+41*Math.max(.9,Math.min(1.06,fs)),chipY=notesTop+notesH*.025;
-    const maxChipW=notesW-60,fitChip=Math.min(1,(maxChipW-chipFont*1.15)/Math.max(1,label.length*chipFont*.66)),chipFontFit=chipFont*fitChip;
+    // Padding interno de la tarjeta de notas y borde de acento más grueso y claro.
+    const notesPad=Math.max(3.2,Math.min(6,notesH*.075));
+    const notesBorder=tintHex(primary,.42),notesStroke=Math.max(1.6,1.9*fs);
+    const notesInnerTop=notesTop+notesPad,notesInnerH=notesH-notesPad*2;
+    const chipX=notesLeft+notesPad+41*Math.max(.9,Math.min(1.06,fs));
+    // El título se centra sobre la línea del borde superior de la tarjeta.
+    const chipY=notesTop-chipH/2;
+    const maxChipW=notesW-60-notesPad*2,fitChip=Math.min(1,(maxChipW-chipFont*1.15)/Math.max(1,label.length*chipFont*.66)),chipFontFit=chipFont*fitChip;
     const chipW=Math.min(maxChipW,Math.max(34,label.length*chipFontFit*.66+chipFontFit*1.15));
-    const lineX1=notesLeft+55,lineX2=notesRight-36.5;
-    const heartX=notesRight-16.5,heartY=notesTop+notesH*.345,heartS=Math.max(.84,Math.min(.95,notesH/70));
-    const pencilW=Math.min(25,Math.max(18,21.5*fs)),pencilL=Math.max(30,notesH-4.5*Math.min(1.1,fs));
+    const lineX1=notesLeft+notesPad+55,lineX2=notesRight-notesPad-36.5;
+    const heartX=notesRight-notesPad-16.5,heartY=notesInnerTop+notesInnerH*.345,heartS=Math.max(.84,Math.min(.95,notesH/70));
+    const pencilW=Math.min(25,Math.max(18,21.5*fs)),pencilL=Math.max(30,notesH-4.5*Math.min(1.1,fs)-notesPad*2);
     const erL=pencilL*.19,ferL=pencilL*.115,bodyY=erL+ferL,bodyL=pencilL*.44,woodY=bodyY+bodyL,woodTip=pencilL*.935,hw=pencilW/2;
-    const pencilX=29,pencilY=notesTop+1.2*Math.min(1.1,fs);
-    const waveS=viewHeight/320;
+    const pencilX=29+notesPad,pencilY=notesInnerTop+(notesInnerH-pencilL)/2;
     return (
       <svg className={'calendar-svg'+(small?' small':'')} viewBox={vb} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
         <defs>
-          <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor={bgSoft}/>
-            <stop offset=".5" stopColor={bgMid}/>
-            <stop offset="1" stopColor={bgDeep}/>
-          </linearGradient>
           <linearGradient id={pillId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor={monthLight}/>
             <stop offset="1" stopColor={monthDeep}/>
@@ -697,27 +696,17 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
             <stop offset="0" stopColor={headTop}/>
             <stop offset="1" stopColor={monthDeep}/>
           </linearGradient>
-          <filter id={softId} x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation={Math.max(1.6,2.3*sy)}/></filter>
           <clipPath id={gridClipId}><path d={gridPath}/></clipPath>
           <clipPath id={bodyClipId}><path d={bodyPath}/></clipPath>
           <clipPath id={photoClipId}><rect x={innerX} y={innerY} width={innerW} height={innerH} rx={innerR}/></clipPath>
         </defs>
-        <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={`url(#${bgId})`}/>
-        <g transform={`scale(1 ${waveS})`}>
-          <path d="M0 0 H128 C104 14 72 18 42 30 C24 38 10 46 0 56 Z" fill={bgDeep} opacity=".62"/>
-          <path d="M400 0 H332 C352 12 376 20 400 26 Z" fill={bgDeep} opacity=".5"/>
-          <path d="M0 0 H228 C200 22 182 40 143 50 C94 62 58 72 34 108 C18 132 8 160 0 190 Z" fill="#fff" opacity=".4"/>
-          <path d="M0 80 C58 54 112 48 170 26 C212 10 244 0 286 0 H0 Z" fill="#fff" opacity=".28"/>
-          <path d="M0 214 C50 196 102 202 150 230 C204 261 262 278 318 262 C348 254 376 244 400 232 V320 H0 Z" fill={bgMid} opacity=".8"/>
-          <path d="M0 268 C58 250 112 258 166 280 C228 304 306 312 400 272 V320 H0 Z" fill={bgDeep} opacity=".78"/>
-          <path d="M400 0 H330 C350 26 366 46 384 64 C392 72 397 78 400 84 Z" fill="#fff" opacity=".28"/>
-        </g>
+        <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={design.color}/>
+        {/* Onda decorativa sutil en la parte superior, sobre el fondo sólido. */}
+        <path d={`M ${bgX} ${bgY} H ${bgX+bgW} V ${bgY+bgH*.052} C ${bgX+bgW*.74} ${bgY+bgH*.118} ${bgX+bgW*.42} ${bgY-bgH*.012} ${bgX} ${bgY+bgH*.062} Z`} fill={primary} opacity=".07"/>
         <text x={yearX} y={headY+yearSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={yearSize} letterSpacing="-1.2" fill={primary}>{project.year}</text>
         <rect x={pillX} y={pillTop} width={pillW} height={pillH} rx={pillH/2} fill={`url(#${pillId})`}/>
         <text x={pillX+pillW/2} y={headY+monthSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={monthSize} fill="#fff" letterSpacing=".4">{monthText}</text>
-        {/* Marco de fotografía */}
-        <rect x={photoLeft+2.5} y={photoTop+3.5} width={photoW} height={photoHFrame} rx={frameR} fill={primary} opacity=".3" filter={`url(#${softId})`}/>
-        <rect x={photoLeft-2} y={photoTop-2} width={photoW+4} height={photoHFrame+4} rx={frameR+2} fill="#fff" opacity=".5"/>
+        {/* Marco de fotografía (sin sombra) */}
         <rect x={photoLeft} y={photoTop} width={photoW} height={photoHFrame} rx={frameR} fill="#fff"/>
         <g clipPath={`url(#${photoClipId})`}>
           <rect x={innerX} y={innerY} width={innerW} height={innerH} fill={tintHex(primary,.18)}/>
@@ -725,9 +714,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
             ?<g transform={`translate(${innerX} ${innerY})`}><foreignObject x="0" y="0" width={innerW} height={innerH}><div style={{width:'100%',height:'100%',backgroundImage:`url("${design.image}")`,backgroundSize:'cover',backgroundPosition:`${design.imageX}% ${design.imageY}%`}}/></foreignObject></g>
             :<g fill={tintHex(primary,.4)}><circle cx={innerX+innerW*.68} cy={innerY+innerH*.2} r={innerW*.11}/><path d={`M ${innerX} ${innerY+innerH} L ${innerX+innerW*.34} ${innerY+innerH*.5} L ${innerX+innerW*.58} ${innerY+innerH*.74} L ${innerX+innerW*.78} ${innerY+innerH*.56} L ${innerX+innerW} ${innerY+innerH} Z`}/></g>}
         </g>
-        {/* Tabla del mes (lunes primero) */}
-        <path d={gridPath} transform="translate(2.5 3.5)" fill={primary} opacity=".3" filter={`url(#${softId})`}/>
-        <path d={gridPath} fill="#fff" opacity=".5" stroke="#fff" strokeWidth="4"/>
+        {/* Tabla del mes (lunes primero, sin sombra) */}
         <g clipPath={`url(#${gridClipId})`}>
           <path d={gridPath} fill={borderCol}/>
           <rect x={gridLeft+bw} y={gridTop+bw} width={gridW-bw*2} height={headH} fill={`url(#${headId})`}/>
@@ -754,10 +741,8 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
             {holiday&&holiday.lines.map((line,li)=><text key={line} x={cx} y={dayBase+hFont*1.15+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill={accent2}>{line}</text>)}
           </g>;
         })}
-        {/* Tarjeta de notas */}
-        <rect x={notesLeft+2.5} y={notesTop+3.5} width={notesW} height={notesH} rx={notesR} fill={primary} opacity=".24" filter={`url(#${softId})`}/>
-        <rect x={notesLeft-2} y={notesTop-2} width={notesW+4} height={notesH+4} rx={notesR+2} fill="#fff" opacity=".5"/>
-        <rect x={notesLeft} y={notesTop} width={notesW} height={notesH} rx={notesR} fill="#fff"/>
+        {/* Tarjeta de notas (sin sombra, con borde de acento) */}
+        <rect x={notesLeft} y={notesTop} width={notesW} height={notesH} rx={notesR} fill="#fff" stroke={notesBorder} strokeWidth={notesStroke}/>
         <g transform={`translate(${pencilX} ${pencilY}) rotate(-22)`}>
           {/* Goma rosada */}
           <path d={`M ${-hw} ${erL} V ${hw*.5} Q ${-hw} 0 0 0 Q ${hw} 0 ${hw} ${hw*.5} V ${erL} Z`} fill="#fb7dc0" stroke={ink} strokeWidth="1.05" strokeLinejoin="round"/>
@@ -775,7 +760,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         </g>
         <rect x={chipX} y={chipY} width={chipW} height={chipH} rx={chipH/2} fill={`url(#${chipId})`}/>
         <text x={chipX+chipW/2} y={chipY+chipH/2+chipFontFit*.34} textAnchor="middle" fontFamily={fontBody} fontWeight="800" fontSize={chipFontFit} fill="#fff" letterSpacing=".4">{label}</text>
-        {[.351,.572,.776].map((ratio,i)=><line key={i} x1={lineX1} x2={lineX2} y1={notesTop+notesH*ratio} y2={notesTop+notesH*ratio} stroke={lineCol} strokeWidth="1.7" strokeLinecap="round" strokeDasharray=".1 3.8"/>)}
+        {[.351,.572,.776].map((ratio,i)=><line key={i} x1={lineX1} x2={lineX2} y1={notesInnerTop+notesInnerH*ratio} y2={notesInnerTop+notesInnerH*ratio} stroke={lineCol} strokeWidth="1.7" strokeLinecap="round" strokeDasharray=".1 3.8"/>)}
         <g transform={`translate(${heartX} ${heartY}) scale(${heartS})`}>
           <path d="M0 9 C-13 0 -14 -9 -8 -13 C-3 -16 0 -12 0 -8 C0 -12 3 -16 8 -13 C14 -9 13 0 0 9 Z" fill="#fff" stroke={primary} strokeWidth="2.8" strokeLinejoin="round"/>
         </g>
@@ -1140,6 +1125,11 @@ export default function App(){
     setProject(p=>p?{...p,accentPalette:patch.accent!==undefined?'manual':p.accentPalette,designs:p.designs.map((x,i)=>i===active?{...x,...patch}:x)}:p);
   }
 
+  // Aplica el mismo color de fondo a los 12 meses de una vez.
+  function applyColorToAll(color:string){
+    setProject(p=>p?{...p,designs:p.designs.map(x=>({...x,color}))}:p);
+  }
+
   function applyAccentPalette(id:string){
     if(id==='manual'){update('accentPalette','manual');return}
     const palette=ACCENT_PALETTES.find(p=>p.id===id);
@@ -1305,6 +1295,8 @@ export default function App(){
   const go=(step:number)=>{const next=((active+1+step+TOTAL_ITEMS)%TOTAL_ITEMS)-1;selectActive(next)};
   const factoryAccent=project.accentPalette==='manual'&&project.designs.every(d=>(d.accent||'#5697d2')==='#5697d2');
   const lavenderPreview=ACCENT_PALETTES.find(p=>p.id==='lavender')?.colors;
+  // Color de fondo compartido: solo si los 12 meses usan el mismo, si no hay estado mixto.
+  const sharedColor=project.designs.every(x=>x.color===project.designs[0].color)?project.designs[0].color:null;
 
   return (
     <div className="app-shell editor-shell">
@@ -1376,6 +1368,19 @@ export default function App(){
                   <input type="range" min="0" max="20" step="0.5" value={project.calendarPadding} onChange={e=>update('calendarPadding',Number(e.target.value))}/>
                 </label>
                 <p className="tool-hint">El diseño y la altura de fotografía se aplican a los 12 meses. El padding del contenedor separa la fotografía y el calendario de los bordes de la hoja; el padding del área del calendario solo ajusta la zona debajo de la fotografía. La portada no se modifica.</p>
+              </div>
+              <div className="setting-block">
+                <div className="section-label"><Palette size={13}/> COLOR DE FONDO GLOBAL</div>
+                <div className="color-row panel-color-row">
+                  <label>Mismo color para los 12 meses</label>
+                  <div className="color-picks">
+                    {['#fffdf7','#f8e7e1','#e5eef0','#edf1df','#f4eee2'].map(c=><button key={c} type="button" aria-label={`Fondo ${c} para todos los meses`} className={sharedColor===c?'selected':''} style={{background:c}} onClick={()=>applyColorToAll(c)}/>)}
+                  </div>
+                </div>
+                <label className="field-label">COLOR PERSONALIZADO
+                  <div className="accent-input"><input aria-label="Color de fondo para todos los meses" type="color" value={sharedColor||'#fffdf7'} onChange={e=>applyColorToAll(e.target.value)}/><span>{sharedColor?sharedColor.toUpperCase():'VARIOS'}</span></div>
+                </label>
+                <p className="tool-hint">Se aplica al fondo de los 12 meses a la vez. El color de cada mes sigue editándose en su propia configuración de color.</p>
               </div>
             </div>}
           </div>
