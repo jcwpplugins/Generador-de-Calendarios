@@ -10,7 +10,7 @@ type CoverLayer={
   text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
 type CoverDesign={background:string; image:string|null; layers:CoverLayer[]};
-type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
+type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
 const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
@@ -47,7 +47,7 @@ const freshLayer=(type:'image'|'text'):CoverLayer=>({
   type,x:50,y:50,src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
   text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',rotation:0,
 });
-const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
+const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function clampNum(value:unknown,fallback:number,min:number,max:number){
   const n=Number(value);
@@ -117,6 +117,7 @@ function parseProject(raw:string|null,year:number):Project{
         height:legacyDefault?base.height:(Number.isFinite(Number(v.height))&&Number(v.height)>0?Number(v.height):base.height),
         photoHeight:legacyDefault?base.photoHeight:Math.max(60,Math.min(180,Number(v.photoHeight??v.designs[0]?.photoHeight??base.photoHeight))),
         calendarPadding:clampNum(v.calendarPadding,0,0,20),
+        containerPadding:clampNum(v.containerPadding,0,0,20),
         centerOnSheet:v.centerOnSheet!==false,
         font:typeof v.font==='string'&&FONT_OPTIONS.some(f=>f.id===v.font)?v.font:base.font,
         accentPalette:typeof v.accentPalette==='string'&&ACCENT_PALETTE_IDS.includes(v.accentPalette)?v.accentPalette:'manual',
@@ -442,6 +443,13 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
   const padUnits=Math.max(0,Math.min(Number(project.calendarPadding)||0,20))*(400/Math.max(1,project.width));
   const lowerScale=Math.max(.15,Math.min(1,(400-padUnits*2)/400,(lowerH-padUnits*2)/lowerH));
   const lowerTransform=lowerScale<1?`translate(${200*(1-lowerScale)} ${(lowerTop+lowerH/2)*(1-lowerScale)}) scale(${lowerScale})`:undefined;
+  // Padding global del contenedor (en mm): amplía el viewBox en los cuatro lados para que
+  // la fotografía y el calendario queden dentro de un margen uniforme sobre la hoja.
+  const round3=(n:number)=>Math.round(n*1000)/1000;
+  const cPad=round3(Math.max(0,Math.min(Number(project.containerPadding)||0,20))*(400/Math.max(1,project.width)));
+  const cPadY=round3(cPad*viewHeight/400);
+  const vb=`${round3(-cPad)||0} ${round3(-cPadY)||0} ${round3(400+cPad*2)} ${round3(viewHeight+cPadY*2)}`;
+  const bgX=round3(-cPad)||0,bgY=round3(-cPadY)||0,bgW=round3(400+cPad*2),bgH=round3(viewHeight+cPadY*2);
   const photo=design.image
     ?<foreignObject x="0" y="0" width="400" height={photoH}><div style={{width:'100%',height:'100%',backgroundImage:`url("${design.image}")`,backgroundSize:'cover',backgroundPosition:`${design.imageX}% ${design.imageY}%`}}/></foreignObject>
     :<rect x="0" y="0" width="400" height={photoH} fill="#e8edf0"/>;
@@ -456,8 +464,8 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const rowH=(gridBottom-gridTop-(rows-1)*rowGap)/rows;
     const notesLeft=16.8, notesRight=117.6, notesTop=photoH+lower*.431;
     return (
-      <svg className={'calendar-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
-        <rect width="400" height={viewHeight} fill={design.color}/>
+      <svg className={'calendar-svg'+(small?' small':'')} viewBox={vb} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
+        <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={design.color}/>
         {photo}
         <g transform={lowerTransform}>
         <text x="18" y={gridTop} fontFamily={fontHeading} fontWeight="700" fontSize={17.5*f} fill={accent}>{project.year}</text>
@@ -501,8 +509,8 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const headerPath=`M ${rightX} ${mainTop+headH} V ${mainTop+r} Q ${rightX} ${mainTop} ${rightX+r} ${mainTop} H ${rightX+rightW-r} Q ${rightX+rightW} ${mainTop} ${rightX+rightW} ${mainTop+r} V ${mainTop+headH} Z`;
     const iconW=32*f,iconH=28*f,iconX=cx-iconW/2,iconY=tileY+(tileH-iconH)/2;
     return (
-      <svg className={'calendar-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
-        <rect width="400" height={viewHeight} fill={design.color}/>
+      <svg className={'calendar-svg'+(small?' small':'')} viewBox={vb} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
+        <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={design.color}/>
         {photo}
         <rect x="0" y="0" width="400" height={photoH} fill={tint} opacity={design.image?0.12:0.55}/>
         <g transform={lowerTransform}>
@@ -571,8 +579,8 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
       </g>
     );
     return (
-      <svg className={'calendar-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
-        <rect width="400" height={viewHeight} fill={design.color}/>
+      <svg className={'calendar-svg'+(small?' small':'')} viewBox={vb} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
+        <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={design.color}/>
         {photo}
         <g transform={lowerTransform}>
         <rect x={bannerX} y={bannerMid-bannerH/2} width={bannerW} height={bannerH} rx={bannerH/2} fill={bannerBg}/>
@@ -634,7 +642,10 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const gridLeft=12,gridRight=222.5,gridW=gridRight-gridLeft,bw=2,colW=(gridW-bw*2)/7;
     const gridTop=96.2*sy,gridBottom=225.2*sy,gridH=gridBottom-gridTop,corner=Math.max(8,Math.min(10.5,10.2*sy+.6)),bodyR=Math.max(6,Math.min(8.2,corner*.76));
     const headH=Math.min(21.9*sy,gridH*.24),bodyTop=gridTop+headH,bodyH=gridBottom-bw-bodyTop;
-    const bodyPath=`M ${gridLeft+bw} ${gridBottom-bw} V ${bodyTop+bodyR} Q ${gridLeft+bw} ${bodyTop} ${gridLeft+bw+bodyR} ${bodyTop} H ${gridRight-bw-bodyR} Q ${gridRight-bw} ${bodyTop} ${gridRight-bw} ${bodyTop+bodyR} V ${gridBottom-bw} Z`;
+    // Radio inferior de 5: redondea la base sin recortar las celdas de la última semana.
+    const bottomR=5,bodyBottomR=Math.max(1,bottomR-bw);
+    const bodyPath=`M ${gridLeft+bw} ${gridBottom-bw-bodyBottomR} V ${bodyTop+bodyR} Q ${gridLeft+bw} ${bodyTop} ${gridLeft+bw+bodyR} ${bodyTop} H ${gridRight-bw-bodyR} Q ${gridRight-bw} ${bodyTop} ${gridRight-bw} ${bodyTop+bodyR} V ${gridBottom-bw-bodyBottomR} Q ${gridRight-bw} ${gridBottom-bw} ${gridRight-bw-bodyBottomR} ${gridBottom-bw} H ${gridLeft+bw+bodyBottomR} Q ${gridLeft+bw} ${gridBottom-bw} ${gridLeft+bw} ${gridBottom-bw-bodyBottomR} Z`;
+    const gridPath=`M ${gridLeft} ${gridBottom-bottomR} V ${gridTop+corner} Q ${gridLeft} ${gridTop} ${gridLeft+corner} ${gridTop} H ${gridRight-corner} Q ${gridRight} ${gridTop} ${gridRight} ${gridTop+corner} V ${gridBottom-bottomR} Q ${gridRight} ${gridBottom} ${gridRight-bottomR} ${gridBottom} H ${gridLeft+bottomR} Q ${gridLeft} ${gridBottom} ${gridLeft} ${gridBottom-bottomR} Z`;
     const photoLeft=229.5,photoTop=11.4*sy,photoBottom=230.4*sy,photoW=161,photoHFrame=photoBottom-photoTop,frameR=Math.max(5,Math.min(9,5.8*sy)),innerPad=3.3*Math.max(.95,Math.min(1.05,fs));
     const innerX=photoLeft+innerPad,innerY=photoTop+innerPad,innerW=photoW-innerPad*2,innerH=photoHFrame-innerPad*2,innerR=Math.max(3.6,frameR-innerPad*.72);
     const leftCenter=124,yearBaseline=48.6*sy,yearSize=46*Math.min(1.18,fs);
@@ -662,7 +673,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const pencilX=29,pencilY=notesTop+1.2*Math.min(1.1,fs);
     const waveS=viewHeight/320;
     return (
-      <svg className={'calendar-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
+      <svg className={'calendar-svg'+(small?' small':'')} viewBox={vb} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
         <defs>
           <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor={bgSoft}/>
@@ -682,11 +693,11 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
             <stop offset="1" stopColor={monthDeep}/>
           </linearGradient>
           <filter id={softId} x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation={Math.max(1.6,2.3*sy)}/></filter>
-          <clipPath id={gridClipId}><rect x={gridLeft} y={gridTop} width={gridW} height={gridH} rx={corner}/></clipPath>
+          <clipPath id={gridClipId}><path d={gridPath}/></clipPath>
           <clipPath id={bodyClipId}><path d={bodyPath}/></clipPath>
           <clipPath id={photoClipId}><rect x={innerX} y={innerY} width={innerW} height={innerH} rx={innerR}/></clipPath>
         </defs>
-        <rect width="400" height={viewHeight} fill={`url(#${bgId})`}/>
+        <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={`url(#${bgId})`}/>
         <g transform={`scale(1 ${waveS})`}>
           <path d="M0 0 H128 C104 14 72 18 42 30 C24 38 10 46 0 56 Z" fill={bgDeep} opacity=".62"/>
           <path d="M400 0 H332 C352 12 376 20 400 26 Z" fill={bgDeep} opacity=".5"/>
@@ -710,10 +721,10 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
             :<g fill={tintHex(primary,.4)}><circle cx={innerX+innerW*.68} cy={innerY+innerH*.2} r={innerW*.11}/><path d={`M ${innerX} ${innerY+innerH} L ${innerX+innerW*.34} ${innerY+innerH*.5} L ${innerX+innerW*.58} ${innerY+innerH*.74} L ${innerX+innerW*.78} ${innerY+innerH*.56} L ${innerX+innerW} ${innerY+innerH} Z`}/></g>}
         </g>
         {/* Tabla del mes (lunes primero) */}
-        <rect x={gridLeft+2.5} y={gridTop+3.5} width={gridW} height={gridH} rx={corner} fill={primary} opacity=".3" filter={`url(#${softId})`}/>
-        <rect x={gridLeft-2} y={gridTop-2} width={gridW+4} height={gridH+4} rx={corner+2} fill="#fff" opacity=".5"/>
+        <path d={gridPath} transform="translate(2.5 3.5)" fill={primary} opacity=".3" filter={`url(#${softId})`}/>
+        <path d={gridPath} fill="#fff" opacity=".5" stroke="#fff" strokeWidth="4"/>
         <g clipPath={`url(#${gridClipId})`}>
-          <rect x={gridLeft} y={gridTop} width={gridW} height={gridH} fill={borderCol}/>
+          <path d={gridPath} fill={borderCol}/>
           <rect x={gridLeft+bw} y={gridTop+bw} width={gridW-bw*2} height={headH} fill={`url(#${headId})`}/>
           <path d={bodyPath} fill="#fff"/>
           <g clipPath={`url(#${bodyClipId})`}>
@@ -765,8 +776,8 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
   const headH=22,gridH=panelH-headH-8,rowH=gridH/rows;
   const linesTop=photoH+28,lineGap=Math.max(14,(panelBottom-linesTop-14)/4);
   return (
-    <svg className={'calendar-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
-      <rect width="400" height={viewHeight} rx="10" fill={design.color}/>
+    <svg className={'calendar-svg'+(small?' small':'')} viewBox={vb} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
+      <rect x={bgX} y={bgY} width={bgW} height={bgH} rx="10" fill={design.color}/>
       {photo}
       <rect x="0" y="0" width="400" height={photoH} fill={design.image?'#162d2d':'#dce8df'} opacity={design.image?0.18:1}/>
       <text x="25" y={photoH*.32} fontFamily={fontHeading} fontWeight="700" fontSize="17" fill="#fff" stroke="#27362c" strokeOpacity="0.25" strokeWidth="1" paintOrder="stroke">{project.year}</text>
@@ -1346,10 +1357,14 @@ export default function App(){
                   <input type="range" min="60" max="180" value={project.photoHeight} onChange={e=>update('photoHeight',Number(e.target.value))}/>
                 </label>
                 <label className="photo-height">
+                  <span>Padding del contenedor <strong>{Math.round(project.containerPadding*10)/10} mm</strong></span>
+                  <input type="range" min="0" max="20" step="0.5" value={project.containerPadding} onChange={e=>update('containerPadding',Number(e.target.value))}/>
+                </label>
+                <label className="photo-height">
                   <span>Padding del área del calendario <strong>{Math.round(project.calendarPadding*10)/10} mm</strong></span>
                   <input type="range" min="0" max="20" step="0.5" value={project.calendarPadding} onChange={e=>update('calendarPadding',Number(e.target.value))}/>
                 </label>
-                <p className="tool-hint">El diseño y la altura de fotografía se aplican a los 12 meses. El padding se aplica solo al área del calendario debajo de la fotografía; la portada no se modifica.</p>
+                <p className="tool-hint">El diseño y la altura de fotografía se aplican a los 12 meses. El padding del contenedor separa la fotografía y el calendario de los bordes de la hoja; el padding del área del calendario solo ajusta la zona debajo de la fotografía. La portada no se modifica.</p>
               </div>
             </div>}
           </div>
