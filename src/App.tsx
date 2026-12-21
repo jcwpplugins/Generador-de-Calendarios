@@ -640,7 +640,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const notesLeft=8,notesRight=392,notesW=notesRight-notesLeft;
     const notesBottom=299.8*sy,notesH=61.6*sy,notesTop=notesBottom-notesH,notesR=Math.min(17,notesH*.24);
     const gridLeft=12,gridRight=222.5,gridW=gridRight-gridLeft,bw=2,colW=(gridW-bw*2)/7;
-    const gridTop=96.2*sy,gridBottom=225.2*sy,gridH=gridBottom-gridTop,corner=Math.max(8,Math.min(10.5,10.2*sy+.6)),bodyR=Math.max(6,Math.min(8.2,corner*.76));
+    const gridTop=72*sy,gridBottom=225.2*sy,gridH=gridBottom-gridTop,corner=Math.max(8,Math.min(10.5,10.2*sy+.6)),bodyR=Math.max(6,Math.min(8.2,corner*.76));
     const headH=Math.min(21.9*sy,gridH*.24),bodyTop=gridTop+headH,bodyH=gridBottom-bw-bodyTop;
     // Radio inferior de 5: redondea la base sin recortar las celdas de la última semana.
     const bottomR=5,bodyBottomR=Math.max(1,bottomR-bw);
@@ -648,11 +648,16 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const gridPath=`M ${gridLeft} ${gridBottom-bottomR} V ${gridTop+corner} Q ${gridLeft} ${gridTop} ${gridLeft+corner} ${gridTop} H ${gridRight-corner} Q ${gridRight} ${gridTop} ${gridRight} ${gridTop+corner} V ${gridBottom-bottomR} Q ${gridRight} ${gridBottom} ${gridRight-bottomR} ${gridBottom} H ${gridLeft+bottomR} Q ${gridLeft} ${gridBottom} ${gridLeft} ${gridBottom-bottomR} Z`;
     const photoLeft=229.5,photoTop=11.4*sy,photoBottom=230.4*sy,photoW=161,photoHFrame=photoBottom-photoTop,frameR=Math.max(5,Math.min(9,5.8*sy)),innerPad=3.3*Math.max(.95,Math.min(1.05,fs));
     const innerX=photoLeft+innerPad,innerY=photoTop+innerPad,innerW=photoW-innerPad*2,innerH=photoHFrame-innerPad*2,innerR=Math.max(3.6,frameR-innerPad*.72);
-    const leftCenter=124,yearBaseline=48.6*sy,yearSize=46*Math.min(1.18,fs);
-    const pillW=Math.min(182,156*Math.min(1.12,Math.max(.94,fs))),pillX=leftCenter-pillW/2,pillTop=57*sy,pillH=30.5*sy;
+    // Año y mes comparten una sola línea para liberar altura y agrandar la tabla del calendario.
+    const leftCenter=124,headY=40*sy,yearSize=30*Math.min(1.12,fs);
     const monthText=MONTHS[month].toUpperCase();
-    const monthBase=monthText.length>9?17.5:monthText.length===9?20:monthText.length===8?22:monthText.length===7?25:27.5;
-    const monthSize=monthBase*Math.min(1.16,Math.max(.9,sy));
+    const pillH=25*sy;
+    const monthBase=monthText.length>9?15:monthText.length===9?17:monthText.length===8?18.5:monthText.length===7?21:23;
+    const monthSize=monthBase*Math.min(1.06,Math.max(.86,sy));
+    const pillW=Math.min(150,Math.max(74,monthText.length*monthSize*.62+monthSize*1.3));
+    const yearW=String(project.year).length*yearSize*.6,headGap=7;
+    const headLineX=leftCenter-(yearW+headGap+pillW)/2;
+    const yearX=headLineX+yearW/2,pillX=headLineX+yearW+headGap,pillTop=headY-pillH/2;
     const rawLabel=design.notes&&design.notes!=='Nota:'?design.notes:'Notas';
     const label=(/[:：]$/.test(rawLabel.trim())?rawLabel.trim():`${rawLabel.trim()}:`).toUpperCase();
     const lead=(new Date(project.year,month,1).getDay()+6)%7;
@@ -707,9 +712,9 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           <path d="M0 268 C58 250 112 258 166 280 C228 304 306 312 400 272 V320 H0 Z" fill={bgDeep} opacity=".78"/>
           <path d="M400 0 H330 C350 26 366 46 384 64 C392 72 397 78 400 84 Z" fill="#fff" opacity=".28"/>
         </g>
-        <text x={leftCenter} y={yearBaseline} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={yearSize} letterSpacing="-1.6" fill={primary}>{project.year}</text>
+        <text x={yearX} y={headY+yearSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={yearSize} letterSpacing="-1.2" fill={primary}>{project.year}</text>
         <rect x={pillX} y={pillTop} width={pillW} height={pillH} rx={pillH/2} fill={`url(#${pillId})`}/>
-        <text x={leftCenter} y={pillTop+pillH/2+monthSize*.34} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={monthSize} fill="#fff" letterSpacing=".4">{monthText}</text>
+        <text x={pillX+pillW/2} y={headY+monthSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={monthSize} fill="#fff" letterSpacing=".4">{monthText}</text>
         {/* Marco de fotografía */}
         <rect x={photoLeft+2.5} y={photoTop+3.5} width={photoW} height={photoHFrame} rx={frameR} fill={primary} opacity=".3" filter={`url(#${softId})`}/>
         <rect x={photoLeft-2} y={photoTop-2} width={photoW+4} height={photoHFrame+4} rx={frameR+2} fill="#fff" opacity=".5"/>
@@ -738,9 +743,15 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           if(day<1||day>daysInMonth)return null;
           const col=i%7,row=Math.floor(i/7),cx=gridLeft+bw+(col+.5)*colW,cy=bodyTop+row*rowH;
           const holiday=holidayFor(day),isHoliday=!!holiday,hot=col===6||isHoliday;
+          // Feriado: número algo menor y nombre en cuerpo pequeño debajo, sin solaparse.
+          const hLines=holiday?holiday.lines.length:0;
+          const dsH=isHoliday?Math.min(daySize,rowH*.4):daySize;
+          const dayBase=cy+rowH*(isHoliday?.3:.5)+dsH*.35;
+          const hFont=holiday?Math.min(3.4,holidayFont(colW,3.4,holiday),(rowH*.68)/(hLines*1.12)):0;
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
-            <text x={cx} y={cy+rowH/2+daySize*.35} textAnchor="middle" fontFamily={fontBody} fontWeight={hot?'800':'700'} fontSize={daySize} fill={hot?accent2:ink}>{day}</text>
+            <text x={cx} y={dayBase} textAnchor="middle" fontFamily={fontBody} fontWeight={hot?'800':'700'} fontSize={dsH} fill={hot?accent2:ink}>{day}</text>
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={cx} y={dayBase+hFont*1.15+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill={accent2}>{line}</text>)}
           </g>;
         })}
         {/* Tarjeta de notas */}
