@@ -193,6 +193,53 @@ async function imageSrcToDataUrl(src:string):Promise<string>{
   if(!response.ok)throw new Error('No se pudo cargar una fotografía para el PDF.');
   return blobToDataUrl(await response.blob());
 }
+// SVG-as-image no carga @font-face externas, así que el texto caía en una fuente de reserva
+// y el PDF no coincidía con la vista previa. Aquí se embeben como data URL solo las familias
+// que la hoja usa realmente.
+let fontFaceCache:{family:string;weight:string;style:string;url:string;range:string}[]|null=null;
+function collectFontFaces(cssText:string){
+  const faces:{family:string;weight:string;style:string;url:string;range:string}[]=[];
+  for(const block of cssText.match(/@font-face\s*\{[^}]*\}/g)||[]){
+    const family=/font-family\s*:\s*['"]?([^;'"]+)['"]?/.exec(block)?.[1]?.trim();
+    const weight=/font-weight\s*:\s*([^;]+)/.exec(block)?.[1]?.trim()||'400';
+    const style=/font-style\s*:\s*([^;]+)/.exec(block)?.[1]?.trim()||'normal';
+    const url=/url\(\s*['"]?([^'")]+)['"]?\s*\)/.exec(block)?.[1];
+    const range=/unicode-range\s*:\s*([^;}]+)/.exec(block)?.[1]?.trim()||'';
+    if(family&&url)faces.push({family,weight,style,url,range});
+  }
+  return faces;
+}
+async function allFontFaces(){
+  if(fontFaceCache)return fontFaceCache;
+  const faces:{family:string;weight:string;style:string;url:string;range:string}[]=[];
+  const readSheet=async(sheet:CSSStyleSheet)=>{
+    let rules:CSSRuleList|null=null;
+    try{rules=sheet.cssRules}catch{rules=null}
+    if(rules){
+      for(const rule of Array.from(rules)){
+        if(rule instanceof CSSFontFaceRule)faces.push(...collectFontFaces(rule.cssText));
+        else if(rule instanceof CSSImportRule&&rule.href){try{faces.push(...collectFontFaces(await (await fetch(rule.href)).text()))}catch{}}
+      }
+    }else if(sheet.href){try{faces.push(...collectFontFaces(await (await fetch(sheet.href)).text()))}catch{}}
+  };
+  for(const sheet of Array.from(document.styleSheets))await readSheet(sheet);
+  fontFaceCache=faces;
+  return faces;
+}
+async function embeddedFontCss(used:{family:string;weight:string}[]):Promise<string>{
+  const wanted=new Set(used.map(u=>`${u.family.replace(/['"]/g,'').trim().toLowerCase()}|${u.weight}`).filter(k=>!k.startsWith('|')));
+  if(!wanted.size)return '';
+  const faces=(await allFontFaces()).filter(f=>wanted.has(`${f.family.replace(/['"]/g,'').trim().toLowerCase()}|${f.weight}`));
+  const rules:string[]=[];
+  for(const face of faces){
+    try{
+      const data=await imageSrcToDataUrl(new URL(face.url,window.location.href).href);
+      const range=face.range?`;unicode-range:${face.range}`:'';
+      rules.push(`@font-face{font-family:'${face.family}';font-weight:${face.weight};font-style:${face.style};src:url(${data})${range}}`);
+    }catch{}
+  }
+  return rules.join('');
+}
 async function renderPagePng(svg:SVGSVGElement,widthMm:number,heightMm:number):Promise<Uint8Array>{
   const width=Math.round(widthMm/25.4*240),height=Math.round(heightMm/25.4*240);
   const copy=svg.cloneNode(true) as SVGSVGElement;
@@ -229,7 +276,12 @@ async function renderPagePng(svg:SVGSVGElement,widthMm:number,heightMm:number):P
     }catch{}
   }
   const style=document.createElementNS('http://www.w3.org/2000/svg','style');
-  style.textContent='.calendar-svg{width:100%;height:100%;overflow:hidden}';
+  const usedFonts: {family:string;weight:string}[]=[];
+  for(const node of Array.from(copy.querySelectorAll('[font-family]'))){
+    const weight=node.getAttribute('font-weight')||'400';
+    for(const family of (node.getAttribute('font-family')||'').split(',').map(s=>s.trim()).filter(Boolean))usedFonts.push({family,weight});
+  }
+  style.textContent=(await embeddedFontCss(usedFonts))+'.calendar-svg{width:100%;height:100%;overflow:hidden}';
   copy.insertBefore(style,copy.firstChild);
   const source=new XMLSerializer().serializeToString(copy);
   const url=URL.createObjectURL(new Blob([source],{type:'image/svg+xml;charset=utf-8'}));
