@@ -649,10 +649,10 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const photoLeft=229.5,photoTop=11.4*sy,photoBottom=230.4*sy,photoW=161,photoHFrame=photoBottom-photoTop,frameR=Math.max(5,Math.min(9,5.8*sy)),innerPad=3.3*Math.max(.95,Math.min(1.05,fs));
     const innerX=photoLeft+innerPad,innerY=photoTop+innerPad,innerW=photoW-innerPad*2,innerH=photoHFrame-innerPad*2,innerR=Math.max(3.6,frameR-innerPad*.72);
     // Año y mes comparten una sola línea para liberar altura y agrandar la tabla del calendario.
-    const leftCenter=124,headY=40*sy,yearSize=30*Math.min(1.12,fs);
+    const leftCenter=124,headY=40*sy,yearSize=25*Math.min(1.12,fs);
     const monthText=MONTHS[month].toUpperCase();
-    const pillH=25*sy;
-    const monthBase=monthText.length>9?15:monthText.length===9?17:monthText.length===8?18.5:monthText.length===7?21:23;
+    const pillH=22*sy;
+    const monthBase=monthText.length>9?13:monthText.length===9?14.5:monthText.length===8?16:monthText.length===7?18:20;
     const monthSize=monthBase*Math.min(1.06,Math.max(.86,sy));
     const pillW=Math.min(150,Math.max(74,monthText.length*monthSize*.62+monthSize*1.3));
     const yearW=String(project.year).length*yearSize*.6,headGap=7;
