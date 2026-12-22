@@ -241,8 +241,42 @@ async function embeddedFontCss(used:{family:string;weight:string}[]):Promise<str
   }
   return rules.join('');
 }
-async function renderPagePng(svg:SVGSVGElement,widthMm:number,heightMm:number):Promise<Uint8Array>{
-  const width=Math.round(widthMm/25.4*240),height=Math.round(heightMm/25.4*240);
+const CRC_TABLE=(()=>{const table=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;table[n]=c>>>0}return table})();
+function crc32(bytes:Uint8Array):number{
+  let c=0xFFFFFFFF;
+  for(let i=0;i<bytes.length;i++)c=CRC_TABLE[(c^bytes[i])&0xFF]^(c>>>8);
+  return (c^0xFFFFFFFF)>>>0;
+}
+// ZIP sin compresión: los PNG ya vienen comprimidos, así que basta con empaquetarlos.
+function zipStore(files:{name:string;data:Uint8Array}[]):Uint8Array{
+  const encoder=new TextEncoder(),parts:Uint8Array[]=[],central:Uint8Array[]=[];
+  let offset=0;
+  for(const file of files){
+    const name=encoder.encode(file.name),crc=crc32(file.data),size=file.data.length;
+    const local=new Uint8Array(30+name.length),lv=new DataView(local.buffer);
+    lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(6,0,true);lv.setUint16(8,0,true);
+    lv.setUint16(10,0,true);lv.setUint16(12,0,true);lv.setUint32(14,crc,true);lv.setUint32(18,size,true);lv.setUint32(22,size,true);
+    lv.setUint16(26,name.length,true);lv.setUint16(28,0,true);local.set(name,30);
+    parts.push(local,file.data);
+    const dir=new Uint8Array(46+name.length),dv=new DataView(dir.buffer);
+    dv.setUint32(0,0x02014b50,true);dv.setUint16(4,20,true);dv.setUint16(6,20,true);dv.setUint16(8,0,true);dv.setUint16(10,0,true);
+    dv.setUint16(12,0,true);dv.setUint16(14,0,true);dv.setUint32(16,crc,true);dv.setUint32(20,size,true);dv.setUint32(24,size,true);
+    dv.setUint16(28,name.length,true);dv.setUint16(30,0,true);dv.setUint16(32,0,true);dv.setUint16(34,0,true);dv.setUint16(36,0,true);
+    dv.setUint32(38,0,true);dv.setUint32(42,offset,true);dir.set(name,46);
+    central.push(dir);
+    offset+=local.length+size;
+  }
+  const dirSize=central.reduce((n,c)=>n+c.length,0);
+  const end=new Uint8Array(22),ev=new DataView(end.buffer);
+  ev.setUint32(0,0x06054b50,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);
+  ev.setUint32(12,dirSize,true);ev.setUint32(16,offset,true);
+  const out=new Uint8Array(offset+dirSize+22);
+  let at=0;
+  for(const part of [...parts,...central,end]){out.set(part,at);at+=part.length}
+  return out;
+}
+async function renderPagePng(svg:SVGSVGElement,widthMm:number,heightMm:number,dpi=240):Promise<Uint8Array>{
+  const width=Math.round(widthMm/25.4*dpi),height=Math.round(heightMm/25.4*dpi);
   const copy=svg.cloneNode(true) as SVGSVGElement;
   copy.setAttribute('xmlns','http://www.w3.org/2000/svg');
   copy.setAttribute('width',String(width));
@@ -1333,6 +1367,26 @@ export default function App(){
     }catch(e){alert(`No se pudo generar el PDF: ${e instanceof Error?e.message:'error desconocido'}`)}
   }
 
+  async function exportPng(){
+    if(!project)return;
+    if(!pages.capacity){alert('El calendario no cabe en la hoja A4 con estas dimensiones. Ajusta tamaño o márgenes.');return}
+    try{
+      const svgs=Array.from(document.querySelectorAll<SVGSVGElement>('.print-page-svg'));
+      if(svgs.length!==totalPages)throw new Error('No se encontraron todas las hojas de la vista previa.');
+      const files:{name:string;data:Uint8Array}[]=[];
+      for(let i=0;i<svgs.length;i++){
+        const png=await renderPagePng(svgs[i],pages.pw,pages.ph,300);
+        files.push({name:`calendario_${project.year}_hoja_${String(i+1).padStart(2,'0')}.png`,data:png});
+      }
+      // Un solo archivo: el navegador descarga automáticamente sin bloquear descargas múltiples.
+      const zip=zipStore(files);
+      const buffer=zip.buffer.slice(zip.byteOffset,zip.byteOffset+zip.byteLength) as ArrayBuffer;
+      const url=URL.createObjectURL(new Blob([buffer],{type:'application/zip'})),link=document.createElement('a');
+      link.href=url;link.download=`calendario_${project.year}_png.zip`;link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){alert(`No se pudieron generar las imágenes: ${e instanceof Error?e.message:'error desconocido'}`)}
+  }
+
   const printPageSvg=(pageIndex:number,className='print-page-svg')=>{
     const count=Math.min(pages.capacity,TOTAL_ITEMS-pageIndex*pages.capacity);
     const actualCols=pages.cols?Math.max(1,Math.min(pages.cols,count)):1,actualRows=pages.cols?Math.ceil(count/Math.max(1,pages.cols)):1;
@@ -1557,6 +1611,7 @@ export default function App(){
             </div>}
           </div>
         </div>
+        <button className="secondary" onClick={exportPng}><ImageIcon size={17}/> Descargar PNG</button>
         <button className="primary" onClick={exportPdf}><Download size={17}/> Exportar PDF</button>
       </header>
 
