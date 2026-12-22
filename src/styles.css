@@ -340,6 +340,45 @@ button {
 .primary:hover,.export-wide:hover {
   background:#285842
 }
+.ghost-wide {
+  width:100%;
+  border:1px solid #d8ddd6;
+  background:#fff;
+  color:#3c4a41;
+  border-radius:8px;
+  padding:9px 12px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  font-size:11.5px;
+  font-weight:600;
+  cursor:pointer
+}
+.ghost-wide:hover {
+  background:#f4f6f3;
+  border-color:#c2cbc0
+}
+.holidays-input {
+  width:100%;
+  min-height:190px;
+  resize:vertical;
+  border:1px solid #d8ddd6;
+  border-radius:8px;
+  padding:9px 10px;
+  font:500 11.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color:#2f3a33;
+  background:#fff;
+  white-space:pre;
+  overflow:auto
+}
+.holidays-input:focus {
+  outline:2px solid #356d5533;
+  border-color:#356d55
+}
+.editor-popover-holidays {
+  width:392px
+}
 .intro {
   display:flex;
   justify-content:space-between;

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { Download, ImagePlus, Image as ImageIcon, RotateCcw, CalendarDays, ChevronLeft, ChevronRight, ChevronDown, Printer, Check, ArrowLeft, Plus, Trash2, Copy, LayoutTemplate, LayoutGrid, Ruler, SlidersHorizontal, Palette, Upload, FileText, Files, PenLine, ZoomIn, ZoomOut, Minus, RefreshCw, File, Droplet, Type, X, RectangleVertical, CaseSensitive, Layers, ArrowUp, ArrowDown, AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
-import { MONTHS, WEEKDAYS, monthCells, holidaysForMonth } from './calendar';
+import { Download, ImagePlus, Image as ImageIcon, RotateCcw, CalendarDays, ChevronLeft, ChevronRight, ChevronDown, Printer, Check, ArrowLeft, Plus, Trash2, Copy, LayoutTemplate, LayoutGrid, Ruler, SlidersHorizontal, Palette, Upload, FileText, Files, PenLine, ZoomIn, ZoomOut, Minus, RefreshCw, File, Droplet, Type, X, RectangleVertical, CaseSensitive, Layers, ArrowUp, ArrowDown, AlignLeft, AlignCenter, AlignRight, Star } from 'lucide-react';
+import { MONTHS, WEEKDAYS, monthCells, parseHolidayList, DEFAULT_HOLIDAYS_TEXT } from './calendar';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 type MonthDesign={color:string; image:string|null; imageX:number; imageY:number; notes:string; accent:string};
@@ -10,7 +10,7 @@ type CoverLayer={
   text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
 type CoverDesign={background:string; image:string|null; layers:CoverLayer[]};
-type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
+type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
 const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
@@ -47,7 +47,7 @@ const freshLayer=(type:'image'|'text'):CoverLayer=>({
   type,x:50,y:50,src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
   text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',rotation:0,
 });
-const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
+const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function clampNum(value:unknown,fallback:number,min:number,max:number){
   const n=Number(value);
@@ -118,6 +118,7 @@ function parseProject(raw:string|null,year:number):Project{
         photoHeight:legacyDefault?base.photoHeight:Math.max(60,Math.min(180,Number(v.photoHeight??v.designs[0]?.photoHeight??base.photoHeight))),
         calendarPadding:clampNum(v.calendarPadding,0,0,20),
         containerPadding:clampNum(v.containerPadding,0,0,20),
+        holidaysText:typeof v.holidaysText==='string'?v.holidaysText:base.holidaysText,
         centerOnSheet:v.centerOnSheet!==false,
         font:typeof v.font==='string'&&FONT_OPTIONS.some(f=>f.id===v.font)?v.font:base.font,
         accentPalette:typeof v.accentPalette==='string'&&ACCENT_PALETTE_IDS.includes(v.accentPalette)?v.accentPalette:'manual',
@@ -479,7 +480,7 @@ function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLa
 }
 function Calendar({project,month,design,small=false}:{project:Project;month:number;design:MonthDesign;small?:boolean}){
   const cells=monthCells(project.year,month);
-  const holidays=holidaysForMonth(month);
+  const holidays=(parseHolidayList(project.holidaysText)[month])||[];
   const holidayFor=(day:number)=>holidays.find(h=>h.day===day)||null;
   const holidayFont=(colW:number,base:number,holiday:{lines:string[]})=>Math.min(base,(colW-3)/(Math.max(1,...holiday.lines.map(l=>l.length))*.56));
   const viewHeight=400*Math.max(1,project.height)/Math.max(1,project.width);
@@ -912,7 +913,7 @@ export default function App(){
   const [selectedPage,setSelectedPage]=useState<number|null>(null);
   const [selectedLayerId,setSelectedLayerId]=useState<string|null>(null);
   const [tool,setTool]=useState<'photo'|'color'|'notes'|'accent'|'layers'|null>(null);
-  const [headerTool,setHeaderTool]=useState<'font'|'layout'|'orientation'|'size'|'grid'|'page'|'accent'|null>(null);
+  const [headerTool,setHeaderTool]=useState<'font'|'layout'|'orientation'|'size'|'grid'|'page'|'accent'|'holidays'|null>(null);
   const projectRef=useRef<Project|null>(null);
   projectRef.current=project;
   // Keep the editor state tied to the design whose project was loaded. This
@@ -1511,6 +1512,21 @@ export default function App(){
             </div>}
           </div>
           <div className="header-tool-wrap">
+            <button type="button" className={'header-tool-btn'+(headerTool==='holidays'?' active':'')} aria-label="Feriados del calendario" aria-expanded={headerTool==='holidays'} title="Feriados del calendario" onClick={()=>setHeaderTool(t=>t==='holidays'?null:'holidays')}><Star size={17}/></button>
+            {headerTool==='holidays'&&<div className="editor-popover editor-popover-holidays" role="dialog" aria-label="Feriados del calendario">
+              <div className="panel-head">
+                <div className="settings-title"><div className="settings-icon"><Star size={18}/></div><div><div className="eyebrow">CONFIGURACIÓN GENERAL</div><h3>Feriados</h3></div></div>
+                <button type="button" className="panel-close" aria-label="Cerrar feriados" onClick={()=>setHeaderTool(null)}><X size={16}/></button>
+              </div>
+              <div className="setting-block">
+                <div className="section-label"><Star size={13}/> LISTA DE FERIADOS <small>{parseHolidayList(project.holidaysText)&&Object.values(parseHolidayList(project.holidaysText)).reduce((n,list)=>n+list.length,0)} en total</small></div>
+                <label className="field-label">UN FERIADO POR LÍNEA
+                  <textarea className="holidays-input" rows={12} spellCheck={false} aria-label="Lista de feriados" value={project.holidaysText} onChange={e=>update('holidaysText',e.target.value)}/>
+                </label>
+                <p className="tool-hint">Formato: <b>día Mes | Nombre</b>. Ejemplo: <b>28 Julio | Fiestas Patrias</b>. Se aplica a los 12 meses de todos los diseños.</p>
+                <button type="button" className="ghost-wide" onClick={()=>update('holidaysText',DEFAULT_HOLIDAYS_TEXT)}><RotateCcw size={15}/> Restaurar lista por defecto</button>
+              </div>
+            </div>}
             <button type="button" className={'header-tool-btn'+(headerTool==='page'?' active':'')} aria-label="Ajustes de página" aria-expanded={headerTool==='page'} title="Ajustes de página" onClick={()=>setHeaderTool(t=>t==='page'?null:'page')}><SlidersHorizontal size={17}/></button>
             {headerTool==='page'&&<div className="editor-popover" role="dialog" aria-label="Ajustes de página">
               <div className="panel-head">
