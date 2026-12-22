@@ -591,11 +591,13 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           if(day===null)return null;
           const col=i%7,row=Math.floor(i/7),x=rightX+(col+.5)*colW,rowTop=mainTop+headH+row*rowH;
           const holiday=holidayFor(day),isHoliday=!!holiday;
-          const hFont=holiday?holidayFont(colW,4.2*f,holiday):0;
+          const hLines=holiday?holiday.lines.length:0;
+          const hFont=holiday?Math.min(holidayFont(colW,4.2*f,holiday),(rowH*.3)/(hLines*1.08)):0;
+          const hLast=rowTop+rowH-1.1,hFirst=hLast-(hLines-1)*hFont*1.08;
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
-            <text x={x} y={rowTop+rowH*(isHoliday?.4:.65)} textAnchor="middle" fontFamily={fontBody} fontWeight={col===0||isHoliday?'700':'600'} fontSize={9.4*f} fill={col===0||isHoliday?accent:'#3d3a38'}>{day}</text>
-            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x} y={rowTop+rowH*(rows>5?.6:.64)+li*hFont*1.08} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
+            <text x={x} y={rowTop+rowH*.65} textAnchor="middle" fontFamily={fontBody} fontWeight={col===0||isHoliday?'700':'600'} fontSize={9.4*f} fill={col===0||isHoliday?accent:'#3d3a38'}>{day}</text>
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x} y={hFirst+li*hFont*1.08} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
           </g>;
         })}
         <rect x={leftX} y={notesTop} width="380" height={notesH} rx={8*f} fill="#fff" fillOpacity="0.92" stroke="#dcdad4" strokeWidth={0.7}/>
@@ -653,11 +655,13 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           if(day===null)return null;
           const col=i%7,row=Math.floor(i/7),x=gridLeft+col*colW,y=gridTop+headH+row*rowH;
           const sunday=col===0,holiday=holidayFor(day),isHoliday=!!holiday;
-          const hFont=holiday?holidayFont(colW,4.2*f,holiday):0;
+          const hLines=holiday?holiday.lines.length:0;
+          const hFont=holiday?Math.min(holidayFont(colW,4.2*f,holiday),(rowH*.3)/(hLines*1.12)):0;
+          const hLast=y+rowH-1.1,hFirst=hLast-(hLines-1)*hFont*1.12;
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
-            <text x={x+colW/2} y={y+rowH*(isHoliday?.4:.64)} textAnchor="middle" fontFamily={fontBody} fontWeight={sunday||isHoliday?'700':'600'} fontSize={10.4*f} fill={sunday||isHoliday?accent:'#3d3a38'}>{day}</text>
-            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={y+rowH*.64+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
+            <text x={x+colW/2} y={y+rowH*.64} textAnchor="middle" fontFamily={fontBody} fontWeight={sunday||isHoliday?'700':'600'} fontSize={10.4*f} fill={sunday||isHoliday?accent:'#3d3a38'}>{day}</text>
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
           </g>;
         })}
         <rect x={gridLeft} y={gridTop} width={gridW} height={gridBottom-gridTop} rx={corner} fill="none" stroke={gridBorder} strokeWidth={1.1*f}/>
@@ -783,15 +787,15 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           if(day<1||day>daysInMonth)return null;
           const col=i%7,row=Math.floor(i/7),cx=gridLeft+bw+(col+.5)*colW,cy=bodyTop+row*rowH;
           const holiday=holidayFor(day),isHoliday=!!holiday,hot=col===6||isHoliday;
-          // Feriado: número algo menor y nombre en cuerpo pequeño debajo, sin solaparse.
+          // El número queda centrado igual que el resto de días; el nombre va al pie de la celda.
           const hLines=holiday?holiday.lines.length:0;
-          const dsH=isHoliday?Math.min(daySize,rowH*.4):daySize;
-          const dayBase=cy+rowH*(isHoliday?.3:.5)+dsH*.35;
-          const hFont=holiday?Math.min(3.4,holidayFont(colW,3.4,holiday),(rowH*.68)/(hLines*1.12)):0;
+          const dayBase=cy+rowH*.5+daySize*.35;
+          const hFont=holiday?Math.min(3.4,holidayFont(colW,3.4,holiday),(rowH*.3)/(hLines*1.12)):0;
+          const hLast=cy+rowH-1.1,hFirst=hLast-(hLines-1)*hFont*1.12;
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
-            <text x={cx} y={dayBase} textAnchor="middle" fontFamily={fontBody} fontWeight={hot?'800':'700'} fontSize={dsH} fill={hot?accent2:ink}>{day}</text>
-            {holiday&&holiday.lines.map((line,li)=><text key={line} x={cx} y={dayBase+hFont*1.15+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill={accent2}>{line}</text>)}
+            <text x={cx} y={dayBase} textAnchor="middle" fontFamily={fontBody} fontWeight={hot?'800':'700'} fontSize={daySize} fill={hot?accent2:ink}>{day}</text>
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={cx} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill={accent2}>{line}</text>)}
           </g>;
         })}
         {/* Tarjeta de notas (sin sombra, con borde de acento) */}
@@ -842,11 +846,13 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         const col=i%7,row=Math.floor(i/7);
         const x=panelLeft+col*panelW/7,y=panelTop+headH+row*rowH;
         const holiday=holidayFor(d),isHoliday=!!holiday;
-        const hFont=holiday?holidayFont(panelW/7,4,holiday):0;
+        const hLines=holiday?holiday.lines.length:0;
+        const hFont=holiday?Math.min(holidayFont(panelW/7,4,holiday),(rowH*.3)/(hLines*1.12)):0;
+        const hLast=y+rowH-1,hFirst=hLast-(hLines-1)*hFont*1.12;
         return <g key={i}>
           {holiday&&<title>{holiday.name}</title>}
-          <text x={x+panelW/14} y={y+rowH*(isHoliday?.38:.62)} textAnchor="middle" fontFamily={fontBody} fontWeight={isHoliday?'700':'500'} fontSize="9" fill={col===0||isHoliday?accent:'#445249'}>{d}</text>
-          {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+panelW/14} y={y+rowH*.62+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
+          <text x={x+panelW/14} y={y+rowH*.62} textAnchor="middle" fontFamily={fontBody} fontWeight={isHoliday?'700':'500'} fontSize="9" fill={col===0||isHoliday?accent:'#445249'}>{d}</text>
+          {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+panelW/14} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
         </g>;
       })}
       </g>
