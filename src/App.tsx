@@ -40,6 +40,12 @@ const ACCENT_PALETTE_IDS=['manual',...ACCENT_PALETTES.map(p=>p.id)];
 const LEGACY_KEY='mundo-inicial.calendar.v1';
 const INDEX_KEY='mundo-inicial.calendar.v2.index';
 const DEFAULT_IMAGE='/image-example.png';
+// Colores predefinidos para el fondo de los meses (el blanco es el primero y el de fábrica).
+const BACKGROUND_COLOR_OPTIONS=['#ffffff','#fffdf7','#f8e7e1','#e5eef0','#edf1df','#f4eee2'];
+const DEFAULT_MONTH_COLOR='#ffffff';
+// Fondo rojo translúcido para resaltar las celdas de los feriados.
+const HOLIDAY_CELL_FILL='#ef4444';
+const HOLIDAY_CELL_OPACITY=0.12;
 const designKey=(id:string)=>`mundo-inicial.calendar.v2.design.${id}`;
 const freshCover=():CoverDesign=>({background:'#fffdf7',image:null,layers:[]});
 const freshLayer=(type:'image'|'text'):CoverLayer=>({
@@ -47,7 +53,7 @@ const freshLayer=(type:'image'|'text'):CoverLayer=>({
   type,x:50,y:50,src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
   text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',rotation:0,
 });
-const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:'#fffdf7',image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
+const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:DEFAULT_MONTH_COLOR,image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function clampNum(value:unknown,fallback:number,min:number,max:number){
   const n=Number(value);
@@ -534,7 +540,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           const hFont=holiday?holidayFont(colW,4.4*f,holiday):0;
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
-            <rect x={x} y={y} width={colW} height={rowH} fill={sunday?'#ededeb':'#ffffff'} fillOpacity={sunday?1:.72} stroke="#d7d7d3" strokeWidth="0.5"/>
+            <rect x={x} y={y} width={colW} height={rowH} fill={isHoliday?HOLIDAY_CELL_FILL:sunday?'#ededeb':'#ffffff'} fillOpacity={isHoliday?HOLIDAY_CELL_OPACITY:sunday?1:.72} stroke="#d7d7d3" strokeWidth="0.5"/>
             <text x={x+colW/2} y={y+rowH*.385} textAnchor="middle" fontFamily={fontBody} fontWeight={sunday||isHoliday?'500':'400'} fontSize={9.8*f} fill={sunday||isHoliday?accent:'#333'}>{day}</text>
             {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={y+rowH*.64+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
           </g>;
@@ -596,6 +602,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           const hLast=rowTop+rowH-1.1,hFirst=hLast-(hLines-1)*hFont*1.08;
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
+            {holiday&&<rect x={rightX+col*colW} y={rowTop} width={colW} height={rowH} fill={HOLIDAY_CELL_FILL} fillOpacity={HOLIDAY_CELL_OPACITY}/>}
             <text x={x} y={rowTop+rowH*.65} textAnchor="middle" fontFamily={fontBody} fontWeight={col===0||isHoliday?'700':'600'} fontSize={9.4*f} fill={col===0||isHoliday?accent:'#3d3a38'}>{day}</text>
             {holiday&&holiday.lines.map((line,li)=><text key={line} x={x} y={hFirst+li*hFont*1.08} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
           </g>;
@@ -660,6 +667,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           const hLast=y+rowH-1.1,hFirst=hLast-(hLines-1)*hFont*1.12;
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
+            {holiday&&<rect x={x} y={y} width={colW} height={rowH} fill={HOLIDAY_CELL_FILL} fillOpacity={HOLIDAY_CELL_OPACITY}/>}
             <text x={x+colW/2} y={y+rowH*.64} textAnchor="middle" fontFamily={fontBody} fontWeight={sunday||isHoliday?'700':'600'} fontSize={10.4*f} fill={sunday||isHoliday?accent:'#3d3a38'}>{day}</text>
             {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
           </g>;
@@ -794,6 +802,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           const hLast=cy+rowH-1.1,hFirst=hLast-(hLines-1)*hFont*1.12;
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
+            {holiday&&<rect x={gridLeft+bw+col*colW} y={bodyTop+row*rowH} width={colW} height={rowH} fill={HOLIDAY_CELL_FILL} fillOpacity={HOLIDAY_CELL_OPACITY} clipPath={`url(#${bodyClipId})`}/>}
             <text x={cx} y={dayBase} textAnchor="middle" fontFamily={fontBody} fontWeight={hot?'800':'700'} fontSize={daySize} fill={hot?accent2:ink}>{day}</text>
             {holiday&&holiday.lines.map((line,li)=><text key={line} x={cx} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill={accent2}>{line}</text>)}
           </g>;
@@ -851,6 +860,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         const hLast=y+rowH-1,hFirst=hLast-(hLines-1)*hFont*1.12;
         return <g key={i}>
           {holiday&&<title>{holiday.name}</title>}
+          {holiday&&<rect x={x} y={y} width={panelW/7} height={rowH} fill={HOLIDAY_CELL_FILL} fillOpacity={HOLIDAY_CELL_OPACITY}/>}
           <text x={x+panelW/14} y={y+rowH*.62} textAnchor="middle" fontFamily={fontBody} fontWeight={isHoliday?'700':'500'} fontSize="9" fill={col===0||isHoliday?accent:'#445249'}>{d}</text>
           {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+panelW/14} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight="600" fontSize={hFont} fill="#7d7a74">{line}</text>)}
         </g>;
@@ -1453,11 +1463,11 @@ export default function App(){
                 <div className="color-row panel-color-row">
                   <label>Mismo color para los 12 meses</label>
                   <div className="color-picks">
-                    {['#fffdf7','#f8e7e1','#e5eef0','#edf1df','#f4eee2'].map(c=><button key={c} type="button" aria-label={`Fondo ${c} para todos los meses`} className={sharedColor===c?'selected':''} style={{background:c}} onClick={()=>applyColorToAll(c)}/>)}
+                    {BACKGROUND_COLOR_OPTIONS.map(c=><button key={c} type="button" aria-label={`Fondo ${c} para todos los meses`} className={sharedColor===c?'selected':''} style={{background:c}} onClick={()=>applyColorToAll(c)}/>)}
                   </div>
                 </div>
                 <label className="field-label">COLOR PERSONALIZADO
-                  <div className="accent-input"><input aria-label="Color de fondo para todos los meses" type="color" value={sharedColor||'#fffdf7'} onChange={e=>applyColorToAll(e.target.value)}/><span>{sharedColor?sharedColor.toUpperCase():'VARIOS'}</span></div>
+                  <div className="accent-input"><input aria-label="Color de fondo para todos los meses" type="color" value={sharedColor||DEFAULT_MONTH_COLOR} onChange={e=>applyColorToAll(e.target.value)}/><span>{sharedColor?sharedColor.toUpperCase():'VARIOS'}</span></div>
                 </label>
                 <p className="tool-hint">Se aplica al fondo de los 12 meses a la vez. El color de cada mes sigue editándose en su propia configuración de color.</p>
               </div>
@@ -1719,7 +1729,7 @@ export default function App(){
               <div className="color-row panel-color-row">
                 <label>Elige un color</label>
                 <div className="color-picks">
-                  {['#fffdf7','#f8e7e1','#e5eef0','#edf1df','#f4eee2'].map(c=><button key={c} type="button" aria-label={`Color ${c}`} className={!project.cover.image&&project.cover.background===c?'selected':''} style={{background:c}} onClick={()=>chooseCoverColor(c)}/>)}
+                  {BACKGROUND_COLOR_OPTIONS.map(c=><button key={c} type="button" aria-label={`Color ${c}`} className={!project.cover.image&&project.cover.background===c?'selected':''} style={{background:c}} onClick={()=>chooseCoverColor(c)}/>)}
                 </div>
               </div>
               <label className="field-label">COLOR PERSONALIZADO
@@ -1746,7 +1756,7 @@ export default function App(){
               <div className="color-row panel-color-row">
                 <label>Elige un color</label>
                 <div className="color-picks">
-                  {['#fffdf7','#f8e7e1','#e5eef0','#edf1df','#f4eee2'].map(c=><button key={c} type="button" aria-label={`Color ${c}`} className={d.color===c?'selected':''} style={{background:c}} onClick={()=>updateMonth({color:c})}/>)}
+                  {BACKGROUND_COLOR_OPTIONS.map(c=><button key={c} type="button" aria-label={`Color ${c}`} className={d.color===c?'selected':''} style={{background:c}} onClick={()=>updateMonth({color:c})}/>)}
                 </div>
               </div>
               <label className="field-label">COLOR PERSONALIZADO
