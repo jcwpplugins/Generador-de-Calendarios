@@ -1337,13 +1337,16 @@ export default function App(){
     if(!project)return;
     if(!pages.capacity){alert('El calendario no cabe en la hoja A4 con estas dimensiones. Ajusta tamaño o márgenes.');return}
     try{
-      const svgs=Array.from(document.querySelectorAll<SVGSVGElement>('.print-page-svg'));
-      if(svgs.length!==totalPages)throw new Error('No se encontraron todas las hojas de la vista previa.');
-      for(let i=0;i<svgs.length;i++){
-        const png=await renderPagePng(svgs[i],pages.pw,pages.ph,300);
+      const items=Array.from(document.querySelectorAll<SVGSVGElement>('.print-page-svg svg.calendar-svg'));
+      if(items.length!==TOTAL_ITEMS)throw new Error('No se encontraron todos los meses de la vista previa.');
+      for(let i=0;i<items.length;i++){
+        const svg=items[i].cloneNode(true) as SVGSVGElement;
+        svg.removeAttribute('x');svg.removeAttribute('y');svg.removeAttribute('style');
+        const png=await renderPagePng(svg,project.width,project.height,300);
         const buffer=png.buffer.slice(png.byteOffset,png.byteOffset+png.byteLength) as ArrayBuffer;
+        const name=i===0?'portada':`${String(i).padStart(2,'0')}_${MONTHS[i-1].toLowerCase()}`;
         const url=URL.createObjectURL(new Blob([buffer],{type:'image/png'})),link=document.createElement('a');
-        link.href=url;link.download=`calendario_${project.year}_hoja_${String(i+1).padStart(2,'0')}.png`;link.click();
+        link.href=url;link.download=`calendario_${project.year}_${name}.png`;link.click();
         setTimeout(()=>URL.revokeObjectURL(url),1000);
         await new Promise(resolve=>setTimeout(resolve,250));
       }
