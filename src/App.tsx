@@ -10,7 +10,7 @@ type CoverLayer={
   text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
 type CoverDesign={background:string; image:string|null; layers:CoverLayer[]};
-type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;perforation:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
+type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;perforation:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'|'illustrated'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
 const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
@@ -120,7 +120,7 @@ function parseProject(raw:string|null,year:number):Project{
       return {
         ...base,
         ...v,
-        layout:(v.layout==='photo-header'||v.layout==='photo-classic'||v.layout==='school-banner'||v.layout==='festive')?v.layout:'notes-grid',
+        layout:(v.layout==='photo-header'||v.layout==='photo-classic'||v.layout==='school-banner'||v.layout==='festive'||v.layout==='illustrated')?v.layout:'notes-grid',
         width:legacyDefault?base.width:(Number.isFinite(Number(v.width))&&Number(v.width)>0?Number(v.width):base.width),
         height:legacyDefault?base.height:(Number.isFinite(Number(v.height))&&Number(v.height)>0?Number(v.height):base.height),
         photoHeight:legacyDefault?base.photoHeight:Math.max(60,Math.min(180,Number(v.photoHeight??v.designs[0]?.photoHeight??base.photoHeight))),
@@ -627,34 +627,22 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const rows=Math.max(4,Math.ceil(cells.length/7));
     // Banda del mes: pill celeste con destellos amarillos.
     const bannerH=lower*.105,bannerMid=photoH+lower*.107,bannerW=Math.min(280,400*.68),bannerX=(400-bannerW)/2;
-    // Tabla a todo el ancho con cabecera y domingo resaltado.
+    // Tabla a todo el ancho con cabecera y domingo resaltado; ocupa también el espacio inferior (sin área de notas).
     const gridLeft=14,gridRight=386,gridW=gridRight-gridLeft,colW=gridW/7,corner=5*f;
-    const gridTop=photoH+lower*.19,gridBottom=photoH+lower*.785,headH=15.5*f,rowH=(gridBottom-gridTop-headH)/rows;
+    const gridTop=photoH+lower*.19,gridBottom=photoH+lower*.985,headH=15.5*f,rowH=(gridBottom-gridTop-headH)/rows;
     const headerPath=`M ${gridLeft} ${gridTop+headH} V ${gridTop+corner} Q ${gridLeft} ${gridTop} ${gridLeft+corner} ${gridTop} H ${gridRight-corner} Q ${gridRight} ${gridTop} ${gridRight} ${gridTop+corner} V ${gridTop+headH} Z`;
-    // Caja de notas redondeada con chip y líneas guía.
-    const notesTop=photoH+lower*.815,notesBottom=photoH+lower*.985,notesH=notesBottom-notesTop;
-    const label=design.notes||'Nota:';
-    const chipH=Math.max(9*f,Math.min(16,notesH*.27)),chipW=Math.min(170,Math.max(34,label.length*4.8+16)*f),chipX=gridLeft+9,chipY=notesTop+notesH*.13;
-    const line1Y=chipY+chipH*.62;
-    const sparkle=(x:number,dir:1|-1)=>(
-      <g stroke="#f2c230" strokeWidth={2.2*f} strokeLinecap="round">
-        <line x1={x} y1={bannerMid-6.5*f} x2={x+dir*4*f} y2={bannerMid-11.5*f}/>
-        <line x1={x-dir*2*f} y1={bannerMid} x2={x+dir*6.5*f} y2={bannerMid}/>
-        <line x1={x} y1={bannerMid+6.5*f} x2={x+dir*4*f} y2={bannerMid+11.5*f}/>
-      </g>
-    );
     return (
       <svg className={'calendar-svg'+(small?' small':'')} viewBox={vb} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
         <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={design.color}/>
         {photo}
         <g transform={lowerTransform}>
         <rect x={bannerX} y={bannerMid-bannerH/2} width={bannerW} height={bannerH} rx={bannerH/2} fill={bannerBg}/>
-        {sparkle(bannerX-5*f,-1)}
-        {sparkle(bannerX+bannerW+5*f,1)}
         <text x="200" y={bannerMid+6.6*f} textAnchor="middle" fontFamily={fontHeading} fontWeight="800">
           <tspan fontSize={19*f} fill={accent}>{MONTHS[month].toUpperCase()}</tspan>
           <tspan fontSize={14*f} fill={yearInk} dx={7*f}>{project.year}</tspan>
         </text>
+        {/* Fondo blanco del cuerpo de la tabla con las esquinas inferiores redondeadas. */}
+        <path d={`M ${gridLeft} ${gridTop+headH} H ${gridRight} V ${gridBottom-corner} Q ${gridRight} ${gridBottom} ${gridRight-corner} ${gridBottom} H ${gridLeft+corner} Q ${gridLeft} ${gridBottom} ${gridLeft} ${gridBottom-corner} Z`} fill="#ffffff"/>
         <path d={headerPath} fill={headerBg}/>
         {Array.from({length:rows},(_,row)=><rect key={row} x={gridLeft} y={gridTop+headH+row*rowH} width={colW} height={rowH} fill={sundayBg}/>)}
         {Array.from({length:6},(_,i)=><line key={`v${i}`} x1={gridLeft+(i+1)*colW} x2={gridLeft+(i+1)*colW} y1={gridTop} y2={gridBottom} stroke={gridLine} strokeWidth={0.6*f}/>)}
@@ -676,12 +664,60 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           </g>;
         })}
         <rect x={gridLeft} y={gridTop} width={gridW} height={gridBottom-gridTop} rx={corner} fill="none" stroke={gridBorder} strokeWidth={1.1*f}/>
-        <rect x={gridLeft} y={notesTop} width={gridW} height={notesH} rx={corner} fill="none" stroke={gridLine} strokeWidth={0.9*f}/>
-        <rect x={chipX} y={chipY} width={chipW} height={chipH} rx={chipH/2} fill={accent}/>
-        <text x={chipX+chipW/2} y={chipY+chipH*.73} textAnchor="middle" fontFamily={fontBody} fontWeight="700" fontSize={7.8*f} fill="#fff">{label}</text>
-        <line x1={chipX+chipW+6*f} x2={gridRight-10} y1={line1Y} y2={line1Y} stroke={gridLine} strokeWidth={0.6*f}/>
-        <line x1={gridLeft+10} x2={gridRight-10} y1={notesTop+notesH*.61} y2={notesTop+notesH*.61} stroke={gridLine} strokeWidth={0.6*f}/>
-        <line x1={gridLeft+10} x2={gridRight-10} y1={notesTop+notesH*.86} y2={notesTop+notesH*.86} stroke={gridLine} strokeWidth={0.6*f}/>
+        </g>
+      </svg>
+    );
+  }
+  if(project.layout==='illustrated'){
+    // Diseño tipo tarjeta ilustrada: fotografía arriba, banda del mes centrada y
+    // calendario limpio de lunes a domingo, solo con números (domingos en rojo).
+    const lower=viewHeight-photoH;
+    const f=Math.max(.78,Math.min(1.12,lower/249));
+    const bandH=lower*.22,weekH=lower*.12;
+    const bandColor=tintHex(accent,.32);
+    const ink='#16202a',red='#e02424';
+    const monthSize=Math.min(bandH*.62,360/Math.max(4,MONTHS[month].length*.56));
+    const weekNames=['L','M','M','J','V','S','D'];
+    const weekSize=Math.min(weekH*.58,17*f);
+    const lead=(new Date(project.year,month,1).getDay()+6)%7;
+    const daysInMonth=new Date(project.year,month+1,0).getDate();
+    const rows=Math.max(4,Math.ceil((lead+daysInMonth)/7));
+    const tableX=8,tableY=photoH+bandH+5*f,tableW=384,tableH=Math.max(1,viewHeight-lower*.025-tableY);
+    const gridLeft=tableX+1,gridW=tableW-2,colW=gridW/7;
+    const datesTop=photoH+bandH+weekH,datesBottom=tableY+tableH-1;
+    const rowH=(datesBottom-datesTop)/rows;
+    const daySize=Math.min(rowH*.56,19*f);
+    const cellStroke=tintHex(accent,.24);
+    // Año superpuesto en la esquina superior derecha de la fotografía.
+    const yearFontSize=13.5*f;
+    const yearPillH=22*f;
+    const yearPillW=Math.max(42*f,String(project.year).length*yearFontSize*.62+16*f);
+    const yearPillX=tableX+tableW-yearPillW-8*f,yearPillY=8*f;
+    return (
+      <svg className={'calendar-svg'+(small?' small':'')} viewBox={vb} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
+        <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={design.color}/>
+        {photo}
+        <g opacity=".72">
+          <rect x={yearPillX} y={yearPillY} width={yearPillW} height={yearPillH} rx={yearPillH/2} fill="#ffffff" fillOpacity=".82"/>
+          <text x={yearPillX+yearPillW/2} y={yearPillY+yearPillH*.5+yearFontSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={yearFontSize} fill="#101820">{project.year}</text>
+        </g>
+        <g transform={lowerTransform}>
+        <rect x={tableX} y={photoH} width={tableW} height={bandH} rx="10" fill={bandColor}/>
+        <text x="200" y={photoH+bandH*.5+monthSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight="800" fontSize={monthSize} fill="#101820" letterSpacing=".5">{MONTHS[month]}</text>
+        <rect x={tableX} y={tableY} width={tableW} height={tableH} rx="4" fill="#ffffff" stroke={tintHex(accent,.35)} strokeWidth={Math.max(.8,f)}/>
+        <rect x={tableX+1} y={tableY+1} width={tableW-2} height={Math.max(0,datesTop-tableY-1)} rx="3" fill={tintHex(accent,.16)}/>
+        {Array.from({length:rows},(_,r)=>Array.from({length:7},(_,c)=><rect key={`${r}-${c}`} x={gridLeft+c*colW} y={datesTop+r*rowH} width={colW} height={rowH} fill="none" stroke={cellStroke} strokeWidth={Math.max(.45,.6*f)}/>))}
+        {weekNames.map((day,i)=><text key={i} x={gridLeft+(i+.5)*colW} y={tableY+(datesTop-tableY)*.5+weekSize*.36} textAnchor="middle" fontFamily={fontBody} fontWeight="700" fontSize={weekSize} fill={i===6?red:ink}>{day}</text>)}
+        {Array.from({length:rows*7},(_,i)=>{
+          const day=i-lead+1;
+          if(day<1||day>daysInMonth)return null;
+          const col=i%7,row=Math.floor(i/7),sunday=col===6;
+          const holiday=holidayFor(day),isHoliday=!!holiday;
+          return <g key={i}>
+            {holiday&&<title>{holiday.name}</title>}
+            <text x={gridLeft+(col+.5)*colW} y={datesTop+row*rowH+rowH*.5+daySize*.36} textAnchor="middle" fontFamily={fontBody} fontWeight={sunday||isHoliday?'700':'600'} fontSize={daySize} fill={sunday||isHoliday?red:ink}>{day}</text>
+          </g>;
+        })}
         </g>
       </svg>
     );
@@ -1443,7 +1479,7 @@ export default function App(){
               <div className="setting-block">
                 <div className="section-label"><LayoutTemplate size={13}/> DISEÑO DEL CALENDARIO</div>
                 <div className="layout-thumbs" role="radiogroup" aria-label="Diseño global del calendario">
-                  {([['notes-grid','Nota lateral'],['photo-header','Fotografía superior'],['photo-classic','Clásico'],['school-banner','Banner escolar'],['festive','Festivo']] as const).map(([value,label])=>{
+                  {([['notes-grid','Nota lateral'],['photo-header','Fotografía superior'],['photo-classic','Clásico'],['school-banner','Banner escolar'],['festive','Festivo'],['illustrated','Ilustrado']] as const).map(([value,label])=>{
                     const previewDesign=value==='festive'&&factoryAccent&&lavenderPreview?{...d,accent:lavenderPreview[previewMonth]}:d;
                     return (
                       <button key={value} type="button" role="radio" aria-checked={project.layout===value} aria-label={`Diseño ${label}`} className={'layout-thumb'+(project.layout===value?' selected':'')} onClick={()=>chooseLayout(value)}>
