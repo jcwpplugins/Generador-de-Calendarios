@@ -10,7 +10,7 @@ type CoverLayer={
   text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
 type CoverDesign={background:string; image:string|null; layers:CoverLayer[]};
-type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
+type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;perforation:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'; font:string; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
 const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
@@ -46,6 +46,8 @@ const DEFAULT_MONTH_COLOR='#ffffff';
 // Fondo rojo translúcido para resaltar las celdas de los feriados.
 const HOLIDAY_CELL_FILL='#ef4444';
 const HOLIDAY_CELL_OPACITY=0.12;
+// 1 cm reservado en la parte superior de cada hoja A4 para el área de perforado.
+const PERFORATION_TOP_MM=10;
 const designKey=(id:string)=>`mundo-inicial.calendar.v2.design.${id}`;
 const freshCover=():CoverDesign=>({background:'#fffdf7',image:null,layers:[]});
 const freshLayer=(type:'image'|'text'):CoverLayer=>({
@@ -53,7 +55,7 @@ const freshLayer=(type:'image'|'text'):CoverLayer=>({
   type,x:50,y:50,src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
   text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',rotation:0,
 });
-const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:DEFAULT_MONTH_COLOR,image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
+const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,perforation:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:DEFAULT_MONTH_COLOR,image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function clampNum(value:unknown,fallback:number,min:number,max:number){
   const n=Number(value);
@@ -125,6 +127,7 @@ function parseProject(raw:string|null,year:number):Project{
         calendarPadding:clampNum(v.calendarPadding,0,0,20),
         containerPadding:clampNum(v.containerPadding,0,0,20),
         holidaysText:typeof v.holidaysText==='string'?v.holidaysText:base.holidaysText,
+        perforation:v.perforation!==false,
         centerOnSheet:v.centerOnSheet!==false,
         font:typeof v.font==='string'&&FONT_OPTIONS.some(f=>f.id===v.font)?v.font:base.font,
         accentPalette:typeof v.accentPalette==='string'&&ACCENT_PALETTE_IDS.includes(v.accentPalette)?v.accentPalette:'manual',
@@ -1011,7 +1014,9 @@ export default function App(){
     const margin=Math.max(0,Number.isFinite(project.margin)?project.margin:0),gap=Math.max(0,Number.isFinite(project.gap)?project.gap:0);
     const valid=Number.isFinite(project.width)&&Number.isFinite(project.height)&&project.width>0&&project.height>0;
     const cols=valid?Math.max(1,Math.floor((pw-2*margin+gap)/(project.width+gap))):0;
-    const rows=valid?Math.max(1,Math.floor((ph-2*margin+gap)/(project.height+gap))):0;
+    // Cada mes ocupa un bloque de (área de perforado opcional + mes); la separación va entre bloques.
+    const inset=project.perforation?PERFORATION_TOP_MM:0;
+    const rows=valid?Math.max(1,Math.floor((ph-2*margin+gap)/(inset+project.height+gap))):0;
     return {pw,ph,cols,rows,capacity:cols*rows};
   },[project]);
   const totalPages=pages.capacity?Math.ceil(TOTAL_ITEMS/pages.capacity):0;
@@ -1366,17 +1371,21 @@ export default function App(){
   const printPageSvg=(pageIndex:number,className='print-page-svg')=>{
     const count=Math.min(pages.capacity,TOTAL_ITEMS-pageIndex*pages.capacity);
     const actualCols=pages.cols?Math.max(1,Math.min(pages.cols,count)):1,actualRows=pages.cols?Math.ceil(count/Math.max(1,pages.cols)):1;
+    const inset=project.perforation?PERFORATION_TOP_MM:0;
+    const itemH=inset+project.height,itemStepY=itemH+project.gap;
     const usedW=actualCols*project.width+Math.max(0,actualCols-1)*project.gap;
-    const usedH=actualRows*project.height+Math.max(0,actualRows-1)*project.gap;
+    const usedH=actualRows*itemH+Math.max(0,actualRows-1)*project.gap;
     const baseX=project.margin+(project.centerOnSheet?Math.max(0,(pages.pw-2*project.margin-usedW)/2):0);
-    const baseY=project.margin+(project.centerOnSheet?Math.max(0,(pages.ph-2*project.margin-usedH)/2):0);
+    // Cada mes es un bloque de (1 cm de perforado + mes). El conjunto respeta el margen de la hoja
+    // y los bloques quedan separados entre sí por la separación configurada.
+    const baseBlockY=project.margin+(project.centerOnSheet?Math.max(0,(pages.ph-2*project.margin-usedH)/2):0);
     const clipId=`page-clip-${className}-${pageIndex}`;
     return (
       <svg className={className} style={className==='print-page-full'?{width:`${Math.min(window.innerWidth*.82,window.innerHeight*.76*pages.pw/pages.ph)}px`}:undefined} viewBox={`0 0 ${pages.pw} ${pages.ph}`} overflow="hidden" role="img" aria-label={`Vista completa de hoja ${pageIndex+1}`}>
         <defs><clipPath id={clipId}><rect width={pages.pw} height={pages.ph}/></clipPath></defs>
         <g clipPath={`url(#${clipId})`}>
           <rect width={pages.pw} height={pages.ph} fill="#fff"/>
-          {Array.from({length:count},(_,localIndex)=>{const index=pageIndex*pages.capacity+localIndex,row=Math.floor(localIndex/pages.cols),col=localIndex%pages.cols,x=baseX+col*(project.width+project.gap),y=baseY+row*(project.height+project.gap);return <g key={index}><svg x={x} y={y} width={project.width} height={project.height} viewBox={`0 0 400 ${400*Math.max(1,project.height)/Math.max(1,project.width)}`} preserveAspectRatio="none">{index===0?<Cover project={project} cover={project.cover}/>:<Calendar project={project} month={index-1} design={project.designs[index-1]}/>}</svg>{project.cut&&<rect x={x} y={y} width={project.width} height={project.height} fill="none" stroke="#aeb7ae" strokeWidth=".25" strokeDasharray="1 1"/>}</g>})}
+          {Array.from({length:count},(_,localIndex)=>{const index=pageIndex*pages.capacity+localIndex,row=Math.floor(localIndex/pages.cols),col=localIndex%pages.cols,x=baseX+col*(project.width+project.gap),blockY=baseBlockY+row*itemStepY,y=blockY+inset;return <g key={index}><svg x={x} y={y} width={project.width} height={project.height} viewBox={`0 0 400 ${400*Math.max(1,project.height)/Math.max(1,project.width)}`} preserveAspectRatio="none">{index===0?<Cover project={project} cover={project.cover}/>:<Calendar project={project} month={index-1} design={project.designs[index-1]}/>}</svg>{project.cut&&<rect x={x} y={blockY} width={project.width} height={itemH} fill="none" stroke="#cfd6cf" strokeOpacity=".55" strokeWidth=".18" strokeDasharray="1 1"/>}</g>})}
         </g>
       </svg>
     );
@@ -1523,7 +1532,7 @@ export default function App(){
                   <div><strong>{pages.cols} × {pages.rows}</strong><span>columnas × filas</span></div>
                 </div>
                 {!pages.capacity&&<div className="error-box">El calendario excede el área imprimible.</div>}
-                <p className="tool-hint">Calculado automáticamente según el tamaño de cada mes, el margen y la separación.</p>
+                <p className="tool-hint">Calculado automáticamente según el tamaño de cada mes, el margen, la separación y, si está activo, 1 cm reservado encima de cada mes para el perforado.</p>
               </div>
             </div>}
           </div>
@@ -1576,8 +1585,9 @@ export default function App(){
                   <label>Separación<input type="number" min="0" value={project.gap} onChange={e=>update('gap',Number(e.target.value))}/></label>
                 </div>
                 <label className="check-row"><input type="checkbox" checked={project.cut} onChange={e=>update('cut',e.target.checked)}/> Mostrar líneas de corte</label>
+                <label className="check-row"><input type="checkbox" checked={project.perforation} onChange={e=>update('perforation',e.target.checked)}/> Incluir área de perforado (1 cm)</label>
                 <label className="check-row"><input type="checkbox" checked={project.centerOnSheet} onChange={e=>update('centerOnSheet',e.target.checked)}/> Centrar elementos en la hoja</label>
-                <p className="tool-hint">Al centrar, los meses de cada hoja A4 quedan equilibrados con márgenes iguales arriba/abajo e izquierda/derecha.</p>
+                <p className="tool-hint">Al incluir el área de perforado, cada mes reserva 1 cm encima dentro de su bloque. Las líneas de corte enmarcan cada bloque y el conjunto respeta el margen de la hoja y la separación entre bloques.</p>
               </div>
               <div className="paper-preview">
                 <div className="paper-sheet"><div className="paper-grid" style={{gridTemplateColumns:`repeat(${Math.max(1,Math.min(4,pages.cols))},1fr)`,alignContent:project.centerOnSheet?'center':'start'}}>{Array.from({length:Math.min(12,pages.capacity)},(_,i)=><span key={i}/>)}</div></div>
