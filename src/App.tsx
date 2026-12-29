@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { Download, ImagePlus, Image as ImageIcon, RotateCcw, CalendarDays, ChevronLeft, ChevronRight, ChevronDown, Printer, Check, ArrowLeft, Plus, Trash2, Copy, LayoutTemplate, LayoutGrid, Ruler, SlidersHorizontal, Palette, Upload, FileText, Files, PenLine, ZoomIn, ZoomOut, Minus, RefreshCw, File, Droplet, Type, X, RectangleVertical, CaseSensitive, Layers, ArrowUp, ArrowDown, AlignLeft, AlignCenter, AlignRight, Star } from 'lucide-react';
+import { Download, ImagePlus, Image as ImageIcon, RotateCcw, CalendarDays, ChevronLeft, ChevronRight, ChevronDown, Printer, Check, ArrowLeft, Plus, Trash2, Copy, LayoutTemplate, LayoutGrid, Ruler, SlidersHorizontal, Palette, Upload, FileText, Files, PenLine, ZoomIn, ZoomOut, Minus, RefreshCw, File, Droplet, Type, X, RectangleVertical, CaseSensitive, Layers, ArrowUp, ArrowDown, AlignLeft, AlignCenter, AlignRight, Star, FlipHorizontal, FlipVertical } from 'lucide-react';
 import { MONTHS, WEEKDAYS, monthCells, parseHolidayList, DEFAULT_HOLIDAYS_TEXT } from './calendar';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 type MonthDesign={color:string; image:string|null; imageX:number; imageY:number; notes:string; accent:string};
 type CoverLayer={
-  id:string; type:'image'|'text'; x:number; y:number;
+  id:string; type:'image'|'text'; x:number; y:number; face:'top'|'bottom'; role?:'year'; flipX?:boolean; flipY?:boolean;
   src:string|null; w:number; aspect:number; opacity:number; radius:number;
   text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
@@ -19,7 +19,8 @@ function applyTextCase(text:string|number,mode:TextCase){
   if(mode==='capitalize')return value.toLocaleLowerCase('es').replace(/(^|[\s\-–—/(])([^\s\-–—/(])/g,(_m:string,pre:string,ch:string)=>pre+ch.toLocaleUpperCase('es'));
   return value;
 }
-type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;perforation:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'|'illustrated'; font:string; titleFont:string; contentFont:string; titleScale:number; contentScale:number; titleWeight:number; contentWeight:number; titleSpacing:number; contentSpacing:number; titleCase:TextCase; contentCase:TextCase; titleItalic:boolean; contentItalic:boolean; titleUnderline:boolean; contentUnderline:boolean; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
+type CalendarKind='bound'|'single';
+type Project={kind:CalendarKind; year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;perforation:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'|'illustrated'; font:string; titleFont:string; contentFont:string; titleScale:number; contentScale:number; titleWeight:number; contentWeight:number; titleSpacing:number; contentSpacing:number; titleCase:TextCase; contentCase:TextCase; titleItalic:boolean; contentItalic:boolean; titleUnderline:boolean; contentUnderline:boolean; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign; sheetImage:string|null; sheetImageOpacity:number; sheetWidth:number; sheetHeight:number; sheetPadding:number; sheetYearLayer:boolean; sheetLayers:CoverLayer[]};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
 const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
@@ -34,7 +35,7 @@ const FONT_OPTIONS:FontOption[]=[
   familyFont('Crafting','Crafting','Script'),familyFont('Times New Roman','Times New Roman','Serif'),
 ];
 const fontFor=(id:string)=>FONT_OPTIONS.find(f=>f.id===id)||FONT_OPTIONS[0];
-type DesignMeta={id:string;name:string;year:number;createdAt:number;updatedAt:number};
+type DesignMeta={id:string;name:string;year:number;kind:CalendarKind;createdAt:number;updatedAt:number};
 const SHORT_MONTHS=['Ene.','Feb.','Mar.','Abr.','May.','Jun.','Jul.','Ago.','Sep.','Oct.','Nov.','Dic.'];
 type AccentPalette={id:string;label:string;description:string;colors:string[]};
 // Cuatro paletas de 12 colores (enero → diciembre) para el acento global.
@@ -61,10 +62,17 @@ const designKey=(id:string)=>`mundo-inicial.calendar.v2.design.${id}`;
 const freshCover=():CoverDesign=>({background:'#fffdf7',image:null,layers:[]});
 const freshLayer=(type:'image'|'text'):CoverLayer=>({
   id:`l-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`,
-  type,x:50,y:50,src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
+  type,x:50,y:50,face:'top',src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
   text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',rotation:0,
 });
-const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,perforation:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',titleFont:'default',contentFont:'default',titleScale:100,contentScale:100,titleWeight:0,contentWeight:0,titleSpacing:0,contentSpacing:0,titleCase:'original',contentCase:'original',titleItalic:false,contentItalic:false,titleUnderline:false,contentUnderline:false,accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:DEFAULT_MONTH_COLOR,image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
+// El año es una capa de texto más: nace arriba a la izquierda de la cara superior,
+// en la misma posición y tamaño que ocupaba el año fijo de la hoja.
+const YEAR_LAYER_X=20.9,YEAR_LAYER_Y=8.6,YEAR_LAYER_SIZE=20.2;
+// La cara superior se imprime girada 180°, así que su año se coloca espejado
+// para que quede en el mismo sitio de la hoja que el de la cara inferior.
+const YEAR_LAYER_POS={top:{x:YEAR_LAYER_X,y:YEAR_LAYER_Y},bottom:{x:26.4,y:46.1}};
+const freshYearLayer=(year:number,face:'top'|'bottom'='top'):CoverLayer=>({...freshLayer('text'),role:'year',face,x:YEAR_LAYER_POS[face].x,y:YEAR_LAYER_POS[face].y,size:YEAR_LAYER_SIZE,weight:800,color:'#5697d2',text:String(year)});
+const fresh=(year=new Date().getFullYear(),kind:CalendarKind='bound'):Project=>({kind,year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,perforation:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',titleFont:'default',contentFont:'default',titleScale:100,contentScale:100,titleWeight:0,contentWeight:0,titleSpacing:0,contentSpacing:0,titleCase:'original',contentCase:'original',titleItalic:false,contentItalic:false,titleUnderline:false,contentUnderline:false,accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:DEFAULT_MONTH_COLOR,image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover(),sheetImage:null,sheetImageOpacity:100,sheetWidth:170,sheetHeight:283,sheetPadding:0,sheetYearLayer:true,sheetLayers:kind==='single'?[freshYearLayer(year,'top'),freshYearLayer(year,'bottom')]:[]});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function clampNum(value:unknown,fallback:number,min:number,max:number){
   const n=Number(value);
@@ -89,16 +97,15 @@ function measureTextBox(layer:CoverLayer){
   }
   return {w:Math.max(8,width),h:Math.max(lineH,lines.length*lineH)};
 }
-function normalizeCover(raw:unknown):CoverDesign{
-  const base=freshCover();
-  if(!raw||typeof raw!=='object')return base;
-  const v=raw as Partial<CoverDesign>;
-  const layers:CoverLayer[]=Array.isArray(v.layers)?v.layers.filter(l=>l&&typeof l==='object').map((l,i)=>{
+function normalizeLayers(raw:unknown):CoverLayer[]{
+  return Array.isArray(raw)?raw.filter(l=>l&&typeof l==='object').map((l,i)=>{
     const src=l as Partial<CoverLayer>;
     const type:'image'|'text'=src.type==='text'?'text':'image';
     return {
       id:typeof src.id==='string'&&src.id?src.id:`cover-${i}`,
       type,
+      role:src.role==='year'?'year':undefined,
+      face:src.face==='bottom'?'bottom':'top',
       x:clampNum(src.x,50,0,100),
       y:clampNum(src.y,50,0,100),
       src:typeof src.src==='string'?src.src:null,
@@ -113,9 +120,16 @@ function normalizeCover(raw:unknown):CoverDesign{
       weight:[400,600,700,800].includes(Number(src.weight))?Number(src.weight):700,
       align:src.align==='left'||src.align==='right'?src.align:'center' as CoverLayer['align'],
       rotation:normalizeAngle(Number(src.rotation)),
+      flipX:src.flipX===true,
+      flipY:src.flipY===true,
     };
   }):[];
-  return {background:typeof v.background==='string'?v.background:base.background,image:typeof v.image==='string'?v.image:null,layers};
+}
+function normalizeCover(raw:unknown):CoverDesign{
+  const base=freshCover();
+  if(!raw||typeof raw!=='object')return base;
+  const v=raw as Partial<CoverDesign>;
+  return {background:typeof v.background==='string'?v.background:base.background,image:typeof v.image==='string'?v.image:null,layers:normalizeLayers(v.layers)};
 }
 function loadImageAspect(src:string):Promise<number>{
   return new Promise(resolve=>{const img=new window.Image();img.onload=()=>resolve(img.naturalWidth&&img.naturalHeight?img.naturalWidth/img.naturalHeight:1);img.onerror=()=>resolve(1);img.src=src});
@@ -132,6 +146,7 @@ function parseProject(raw:string|null,year:number):Project{
       return {
         ...base,
         ...v,
+        kind:v.kind==='single'?'single':'bound',
         layout:(v.layout==='photo-header'||v.layout==='photo-classic'||v.layout==='school-banner'||v.layout==='festive'||v.layout==='illustrated')?v.layout:'notes-grid',
         width:legacyDefault?base.width:(Number.isFinite(Number(v.width))&&Number(v.width)>0?Number(v.width):base.width),
         height:legacyDefault?base.height:(Number.isFinite(Number(v.height))&&Number(v.height)>0?Number(v.height):base.height),
@@ -159,6 +174,21 @@ function parseProject(raw:string|null,year:number):Project{
         accentPalette:typeof v.accentPalette==='string'&&ACCENT_PALETTE_IDS.includes(v.accentPalette)?v.accentPalette:'manual',
         year,
         cover:normalizeCover(v.cover),
+        sheetImage:typeof v.sheetImage==='string'&&v.sheetImage?v.sheetImage:null,
+        sheetImageOpacity:clampNum(v.sheetImageOpacity,100,10,100),
+        sheetWidth:clampNum(v.sheetWidth,170,100,210),
+        sheetHeight:clampNum(v.sheetHeight,283,100,297),
+        sheetPadding:clampNum(v.sheetPadding,0,0,40),
+        sheetYearLayer:v.sheetYearLayer!==false,
+        sheetLayers:(()=>{
+          const layers=normalizeLayers(v.sheetLayers);
+          // Los diseños anteriores dibujaban el año fijo: se convierte en capa una sola vez.
+          if(v.kind==='single'&&v.sheetYearLayer!==false){
+            const missing=(['top','bottom'] as const).filter(f=>!layers.some(l=>l.role==='year'&&l.face===f));
+            if(missing.length)return [...missing.map(f=>freshYearLayer(year,f)),...layers];
+          }
+          return layers;
+        })(),
         designs:v.designs.map((d:Partial<MonthDesign>,i:number)=>{
           const rawImage=d.image?.startsWith('/')?d.image:(i===0?DEFAULT_IMAGE:null);
           const merged={...base.designs[i],...d,image:rawImage==='/Enero.png'?DEFAULT_IMAGE:rawImage};
@@ -171,13 +201,15 @@ function parseProject(raw:string|null,year:number):Project{
   return fresh(year);
 }
 function serializeProject(project:Project):string{
-  const cover={...project.cover,image:project.cover.image&&(project.cover.image.startsWith('data:')||project.cover.image.startsWith('/'))?project.cover.image:null,layers:project.cover.layers.map(l=>l.type==='image'?{...l,src:l.src&&(l.src.startsWith('data:')||l.src.startsWith('/'))?l.src:null}:l)};
-  return JSON.stringify({...project,cover,designs:project.designs.map(d=>({...d,image:d.image?.startsWith('/')?d.image:null}))});
+  const keep=(src:string|null)=>src&&(src.startsWith('data:')||src.startsWith('/'))?src:null;
+  const stripLayers=(layers:CoverLayer[])=>layers.map(l=>l.type==='image'?{...l,src:keep(l.src)}:l);
+  const cover={...project.cover,image:keep(project.cover.image),layers:stripLayers(project.cover.layers)};
+  return JSON.stringify({...project,cover,sheetImage:keep(project.sheetImage),sheetLayers:stripLayers(project.sheetLayers),designs:project.designs.map(d=>({...d,image:d.image?.startsWith('/')?d.image:null}))});
 }
 function loadIndex():DesignMeta[]{
   try{
     const v=JSON.parse(localStorage.getItem(INDEX_KEY)||'null');
-    if(v&&Array.isArray(v.designs))return v.designs.filter((m:DesignMeta)=>m&&typeof m.id==='string').map((m:DesignMeta)=>({id:m.id,name:String(m.name||`Calendario ${m.year}`),year:Number(m.year)||new Date().getFullYear(),createdAt:Number(m.createdAt)||Date.now(),updatedAt:Number(m.updatedAt)||Number(m.createdAt)||Date.now()}));
+    if(v&&Array.isArray(v.designs))return v.designs.filter((m:DesignMeta)=>m&&typeof m.id==='string').map((m:DesignMeta)=>({id:m.id,name:String(m.name||`Calendario ${m.year}`),year:Number(m.year)||new Date().getFullYear(),kind:m.kind==='single'?'single':'bound',createdAt:Number(m.createdAt)||Date.now(),updatedAt:Number(m.updatedAt)||Number(m.createdAt)||Date.now()}));
   }catch{}
   return [];
 }
@@ -210,7 +242,7 @@ async function migrateLegacy(){
       try{const blob=await idbGet(`${e.year}-${i}`);if(blob)await idbPut(`${id}-${i}`,blob)}catch{}
     }
     const now=Date.now();
-    metas.push({id,name:`Calendario ${e.year}`,year:e.year,createdAt:now,updatedAt:now});
+    metas.push({id,name:`Calendario ${e.year}`,year:e.year,kind:'bound',createdAt:now,updatedAt:now});
   }
   saveIndex(metas);
 }
@@ -228,6 +260,15 @@ async function imageSrcToDataUrl(src:string):Promise<string>{
   const response=await fetch(src);
   if(!response.ok)throw new Error('No se pudo cargar una fotografía para el PDF.');
   return blobToDataUrl(await response.blob());
+}
+// Cada fuente se descarga una sola vez: el PDF reutiliza la misma data URL en todas las hojas.
+const fontDataCache=new Map<string,string>();
+async function fontDataUrl(src:string):Promise<string>{
+  const cached=fontDataCache.get(src);
+  if(cached)return cached;
+  const data=await imageSrcToDataUrl(src);
+  fontDataCache.set(src,data);
+  return data;
 }
 // SVG-as-image no carga @font-face externas, así que el texto caía en una fuente de reserva
 // y el PDF no coincidía con la vista previa. Aquí se embeben como data URL solo las familias
@@ -263,13 +304,20 @@ async function allFontFaces(){
   return faces;
 }
 async function embeddedFontCss(used:{family:string;weight:string}[]):Promise<string>{
-  const wanted=new Set(used.map(u=>`${u.family.replace(/['"]/g,'').trim().toLowerCase()}|${u.weight}`).filter(k=>!k.startsWith('|')));
+  const wanted=new Set(used.map(u=>u.family.replace(/['"]/g,'').trim().toLowerCase()).filter(Boolean));
   if(!wanted.size)return '';
-  const faces=(await allFontFaces()).filter(f=>wanted.has(`${f.family.replace(/['"]/g,'').trim().toLowerCase()}|${f.weight}`));
+  // Se embeben todos los pesos y estilos de cada familia usada. Antes se exigía que el peso
+  // coincidiera exactamente y, cuando la familia no lo tenía (DM Sans no trae 800, el peso de
+  // las letras de los días), no se embebía nada y el PDF caía en la fuente de reserva.
+  const faces=(await allFontFaces()).filter(f=>wanted.has(f.family.replace(/['"]/g,'').trim().toLowerCase()));
   const rules:string[]=[];
+  const seen=new Set<string>();
   for(const face of faces){
+    const key=`${face.family}|${face.weight}|${face.style}|${face.url}`;
+    if(seen.has(key))continue;
+    seen.add(key);
     try{
-      const data=await imageSrcToDataUrl(new URL(face.url,window.location.href).href);
+      const data=await fontDataUrl(new URL(face.url,window.location.href).href);
       const range=face.range?`;unicode-range:${face.range}`:'';
       rules.push(`@font-face{font-family:'${face.family}';font-weight:${face.weight};font-style:${face.style};src:url(${data})${range}}`);
     }catch{}
@@ -278,6 +326,8 @@ async function embeddedFontCss(used:{family:string;weight:string}[]):Promise<str
 }
 async function renderPagePng(svg:SVGSVGElement,widthMm:number,heightMm:number,dpi=240):Promise<Uint8Array>{
   const width=Math.round(widthMm/25.4*dpi),height=Math.round(heightMm/25.4*dpi);
+  // Las fuentes deben estar cargadas antes de rasterizar; si no, el texto sale con la de reserva.
+  try{await document.fonts.ready}catch{}
   const copy=svg.cloneNode(true) as SVGSVGElement;
   copy.setAttribute('xmlns','http://www.w3.org/2000/svg');
   copy.setAttribute('width',String(width));
@@ -373,6 +423,140 @@ function readableInk(h:number,s:number,l:number,targetLuma=.3,floorL=36){
   while(ll>floorL&&lumaOf(hslHex(h,s,ll))>targetLuma)ll-=2;
   return hslHex(h,s,ll);
 }
+function LayerStack({layers,viewW,viewH,spaceW=viewW,spaceH=viewH,viewX=0,viewY=0,transform,selectedLayerId,onSelectLayer,onMoveLayer,contentFont}:{layers:CoverLayer[];viewW:number;viewH:number;spaceW?:number;spaceH?:number;viewX?:number;viewY?:number;transform?:string;selectedLayerId?:string|null;onSelectLayer?:(id:string)=>void;onMoveLayer?:(id:string,patch:Partial<CoverLayer>)=>void;contentFont:string}){
+  const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
+  const gRef=useRef<SVGGElement|null>(null);
+  const dragRef=useRef<{id:string;startX:number;startY:number;origX:number;origY:number}|null>(null);
+  const resizeRef=useRef<{id:string;kind:'resize'|'rotate';layerType:'image'|'text';cx:number;cy:number;cornerX:number;cornerY:number;origW:number;origSize:number;origRotation:number;startAngle:number}|null>(null);
+  const interactive=!!onMoveLayer;
+  const toPoint=(e:{clientX:number;clientY:number})=>{
+    const rect=gRef.current?.ownerSVGElement?.getBoundingClientRect();
+    if(!rect||!rect.width||!rect.height)return null;
+    return {x:viewX+(e.clientX-rect.left)/rect.width*viewW,y:viewY+(e.clientY-rect.top)/rect.height*viewH};
+  };
+  const startDrag=(e:ReactPointerEvent<SVGGElement>,layer:CoverLayer)=>{
+    onSelectLayer?.(layer.id);
+    if(!onMoveLayer)return;
+    e.preventDefault();
+    dragRef.current={id:layer.id,startX:e.clientX,startY:e.clientY,origX:layer.x,origY:layer.y};
+    gRef.current?.ownerSVGElement?.setPointerCapture?.(e.pointerId);
+  };
+  const startResize=(e:ReactPointerEvent,layer:CoverLayer,handle:'nw'|'ne'|'se'|'sw')=>{
+    e.stopPropagation();e.preventDefault();onSelectLayer?.(layer.id);
+    if(!onMoveLayer)return;
+    const pt=toPoint(e);if(!pt)return;
+    const cx=layer.x/100*spaceW,cy=layer.y/100*spaceH;
+    const box=layer.type==='image'
+      ?{w:Math.max(4,Math.min(200,layer.w))*4,h:Math.max(4,Math.min(200,layer.w))*4/Math.max(.05,layer.aspect||1)}
+      :measureTextBox(layer);
+    resizeRef.current={id:layer.id,kind:'resize',layerType:layer.type,cx,cy,cornerX:(handle.includes('e')?1:-1)*box.w/2,cornerY:(handle.includes('s')?1:-1)*box.h/2,origW:layer.w,origSize:layer.size,origRotation:layer.rotation,startAngle:0};
+    gRef.current?.ownerSVGElement?.setPointerCapture?.(e.pointerId);
+  };
+  const startRotate=(e:ReactPointerEvent,layer:CoverLayer)=>{
+    e.stopPropagation();e.preventDefault();onSelectLayer?.(layer.id);
+    if(!onMoveLayer)return;
+    const pt=toPoint(e);if(!pt)return;
+    const cx=layer.x/100*spaceW,cy=layer.y/100*spaceH;
+    resizeRef.current={id:layer.id,kind:'rotate',layerType:layer.type,cx,cy,cornerX:0,cornerY:0,origW:layer.w,origSize:layer.size,origRotation:layer.rotation,startAngle:Math.atan2(pt.y-cy,pt.x-cx)*180/Math.PI};
+    gRef.current?.ownerSVGElement?.setPointerCapture?.(e.pointerId);
+  };
+  const handleMove=(e:{clientX:number;clientY:number})=>{
+    if(!onMoveLayer)return;
+    const drag=dragRef.current;
+    if(drag){
+      const rect=gRef.current?.ownerSVGElement?.getBoundingClientRect();
+      if(!rect||!rect.width||!rect.height)return;
+      const x=Math.round(Math.max(0,Math.min(100,drag.origX+(e.clientX-drag.startX)/rect.width*100))*10)/10;
+      const y=Math.round(Math.max(0,Math.min(100,drag.origY+(e.clientY-drag.startY)/rect.height*100))*10)/10;
+      if(!Number.isFinite(x)||!Number.isFinite(y))return;
+      onMoveLayer(drag.id,{x,y});
+      return;
+    }
+    const rs=resizeRef.current;if(!rs)return;
+    const pt=toPoint(e);if(!pt)return;
+    if(rs.kind==='rotate'){
+      const angle=Math.atan2(pt.y-rs.cy,pt.x-rs.cx)*180/Math.PI;
+      onMoveLayer(rs.id,{rotation:normalizeAngle(rs.origRotation+angle-rs.startAngle)});
+      return;
+    }
+    const origDist=Math.hypot(rs.cornerX,rs.cornerY);if(!origDist)return;
+    const scale=Math.max(.05,Math.hypot(pt.x-rs.cx,pt.y-rs.cy)/origDist);
+    if(rs.layerType==='image')onMoveLayer(rs.id,{w:Math.round(Math.max(5,Math.min(200,rs.origW*scale))*10)/10});
+    else onMoveLayer(rs.id,{size:Math.round(Math.max(6,Math.min(140,rs.origSize*scale))*10)/10});
+  };
+  const endPointer=()=>{dragRef.current=null;resizeRef.current=null};
+  const renderSelection=(layer:CoverLayer,bx:number,by:number,bw:number,bh:number,cx:number,cy:number)=>{
+    const corners=[['nw',bx,by],['ne',bx+bw,by],['se',bx+bw,by+bh],['sw',bx,by+bh]] as const;
+    return (
+      <g className="cover-selection">
+        <rect x={bx} y={by} width={bw} height={bh} fill="none" stroke="#356d55" strokeWidth="1" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+        <line x1={cx} y1={by} x2={cx} y2={by-20} stroke="#356d55" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+        <circle cx={cx} cy={by-24} r="4.5" fill="#fff" stroke="#356d55" strokeWidth="1.2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+        <circle cx={cx} cy={by-24} r="14" fill="transparent" style={{cursor:'grab'}} onPointerDown={e=>startRotate(e,layer)}/>
+        {corners.map(([handle,hx,hy])=>(
+          <g key={handle}>
+            <rect x={hx-4.5} y={hy-4.5} width="9" height="9" fill="#fff" stroke="#356d55" strokeWidth="1.2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+            <rect x={hx-11} y={hy-11} width="22" height="22" fill="transparent" style={{cursor:handle==='nw'||handle==='se'?'nwse-resize':'nesw-resize'}} onPointerDown={e=>startResize(e,layer,handle)}/>
+          </g>
+        ))}
+      </g>
+    );
+  };
+  useEffect(()=>{
+    const svg=gRef.current?.ownerSVGElement;
+    if(!svg||!onMoveLayer)return;
+    const move=(e:PointerEvent)=>handleMove(e);
+    const up=()=>endPointer();
+    svg.addEventListener('pointermove',move);
+    svg.addEventListener('pointerup',up);
+    svg.addEventListener('pointercancel',up);
+    return ()=>{svg.removeEventListener('pointermove',move);svg.removeEventListener('pointerup',up);svg.removeEventListener('pointercancel',up)};
+  });
+  return (
+    <g ref={gRef} transform={transform}>
+      {layers.map((layer,index)=>{
+        const cx=layer.x/100*spaceW,cy=layer.y/100*spaceH;
+        const selected=interactive&&selectedLayerId===layer.id;
+        const rotateAttr=layer.rotation?`rotate(${layer.rotation} ${cx} ${cy})`:undefined;
+        if(layer.type==='image'){
+          const w=Math.max(4,Math.min(200,layer.w))*4;
+          const aspect=Math.max(.05,layer.aspect||1);
+          const h=w/aspect,x=cx-w/2,y=cy-h/2;
+          const radius=Math.max(0,Math.min(layer.radius,Math.min(w,h)/2));
+          const clipId=`${uid}-clip-${index}`;
+          return (
+            <g key={layer.id} transform={rotateAttr} onPointerDown={e=>startDrag(e,layer)} style={interactive?{cursor:'grab'}:undefined}>
+              {radius>0&&<defs><clipPath id={clipId}><rect x={x} y={y} width={w} height={h} rx={radius}/></clipPath></defs>}
+              <g clipPath={radius>0?`url(#${clipId})`:undefined} opacity={layer.opacity} transform={layer.flipX||layer.flipY?`translate(${cx} ${cy}) scale(${layer.flipX?-1:1} ${layer.flipY?-1:1}) translate(${-cx} ${-cy})`:undefined}>
+                {layer.src
+                  ?<image href={layer.src} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice"/>
+                  :<g><rect x={x} y={y} width={w} height={h} fill="#e8edf0" stroke="#c7d2d6" strokeWidth=".7" strokeDasharray="3 2"/><text x={cx} y={cy+3} textAnchor="middle" fontFamily={contentFont} fontSize="9" fill="#8a9790">Imagen</text></g>}
+              </g>
+              {selected&&renderSelection(layer,x,y,w,h,cx,cy)}
+            </g>
+          );
+        }
+        const lines=(layer.text||'').split('\n');
+        const layerFont=fontFor(layer.font);
+        const anchor=layer.align==='left'?'start':layer.align==='right'?'end':'middle';
+        const lineH=layer.size*1.16;
+        const firstY=cy-(lines.length-1)*lineH/2+layer.size*.34;
+        const measured=measureTextBox(layer);
+        const pad=4,bw=measured.w+pad*2,bh=measured.h+pad*2;
+        const bx=layer.align==='left'?cx-pad:layer.align==='right'?cx-measured.w-pad:cx-measured.w/2-pad;
+        const by=cy-measured.h/2-pad;
+        return (
+          <g key={layer.id} transform={rotateAttr} onPointerDown={e=>startDrag(e,layer)} style={interactive?{cursor:'grab'}:undefined}>
+            <text x={cx} y={firstY} textAnchor={anchor} fontFamily={layerFont.heading} fontWeight={layer.weight} fontSize={layer.size} fill={layer.color}>
+              {lines.map((line,i)=><tspan key={i} x={cx} dy={i===0?0:lineH}>{line||' '}</tspan>)}
+            </text>
+            {selected&&renderSelection(layer,bx,by,bw,bh,cx,cy)}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
 function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLayer}:{project:Project;cover:CoverDesign;small?:boolean;selectedLayerId?:string|null;onSelectLayer?:(id:string)=>void;onMoveLayer?:(id:string,patch:Partial<CoverLayer>)=>void}){
   const viewHeight=400*Math.max(1,project.height)/Math.max(1,project.width);
   const contentFont=fontFor(project.contentFont);
@@ -427,6 +611,7 @@ function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLa
       if(!rect.width||!rect.height)return;
       const x=Math.round(Math.max(0,Math.min(100,drag.origX+(e.clientX-drag.startX)/rect.width*100))*10)/10;
       const y=Math.round(Math.max(0,Math.min(100,drag.origY+(e.clientY-drag.startY)/rect.height*100))*10)/10;
+      if(!Number.isFinite(x)||!Number.isFinite(y))return;
       onMoveLayer(drag.id,{x,y});
       return;
     }
@@ -483,7 +668,7 @@ function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLa
           return (
             <g key={layer.id} transform={rotateAttr} onPointerDown={e=>startDrag(e,layer)} style={interactive?{cursor:'grab'}:undefined}>
               {radius>0&&<defs><clipPath id={clipId}><rect x={x} y={y} width={w} height={h} rx={radius}/></clipPath></defs>}
-              <g clipPath={radius>0?`url(#${clipId})`:undefined} opacity={layer.opacity}>
+              <g clipPath={radius>0?`url(#${clipId})`:undefined} opacity={layer.opacity} transform={layer.flipX||layer.flipY?`translate(${cx} ${cy}) scale(${layer.flipX?-1:1} ${layer.flipY?-1:1}) translate(${-cx} ${-cy})`:undefined}>
                 {layer.src
                   ?<image href={layer.src} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice"/>
                   :<g><rect x={x} y={y} width={w} height={h} fill="#e8edf0" stroke="#c7d2d6" strokeWidth=".7" strokeDasharray="3 2"/><text x={cx} y={cy+3} textAnchor="middle" fontFamily={contentFont.body} fontSize="9" fill="#8a9790">Imagen</text></g>}
@@ -965,6 +1150,129 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
   );
 }
 
+const SHEET_W=400;
+// Hoja A4 vertical: el ancho es fijo y la altura conserva la proporción 210 × 297 mm.
+const SHEET_H=Math.round(400*297/210*1000)/1000;
+const MM_UNIT=400/210;
+// Reparto vertical de la hoja (mm): dos paneles juntos, base de 5 cm y pestaña de 1 cm.
+const SHEET_PANEL_MM=118.5;
+const SHEET_BASE_MM=50;
+const SHEET_TAB_MM=10;
+const SHEET_PANEL=SHEET_PANEL_MM*MM_UNIT;
+const SHEET_BASE=SHEET_BASE_MM*MM_UNIT;
+const SHEET_TAB=SHEET_TAB_MM*MM_UNIT;
+const SHEET_PANEL2_TOP=SHEET_PANEL;
+const SHEET_BASE_TOP=SHEET_PANEL*2;
+const SHEET_TAB_TOP=SHEET_BASE_TOP+SHEET_BASE;
+const SHEET_FOLD_FILL='#ffffff';
+const SHEET_TAB_FILL='#ffffff';
+const SHEET_WEEKDAYS=['D','L','M','M','J','V','S'];
+// Calendario de escritorio de una sola hoja: dos paneles de 12 meses espejados,
+// una base de 5 cm que apoya en la mesa y una pestaña de 1 cm que cierra el triángulo.
+function SingleSheet({project,small=false,face='both',selectedLayerId,onSelectLayer,onMoveLayer}:{project:Project;small?:boolean;face?:'top'|'bottom'|'both';selectedLayerId?:string|null;onSelectLayer?:(id:string)=>void;onMoveLayer?:(id:string,patch:Partial<CoverLayer>)=>void}){
+  const holidays=useMemo(()=>parseHolidayList(project.holidaysText),[project.holidaysText]);
+  const fontHeading=fontFor(project.titleFont).heading;
+  const fontBody=fontFor(project.contentFont).body;
+  const titleScale=clampNum(project.titleScale,100,60,160)/100;
+  const contentScale=clampNum(project.contentScale,100,60,160)/100;
+  const titleWeight=Number(project.titleWeight)||0;
+  const contentWeight=Number(project.contentWeight)||0;
+  const titleSpacing=clampNum(project.titleSpacing,0,-0.05,0.2);
+  const contentSpacing=clampNum(project.contentSpacing,0,-0.05,0.15);
+  const titleCaseMode:TextCase=project.titleCase||'original';
+  const contentCaseMode:TextCase=project.contentCase||'original';
+  const tCase=(text:string|number)=>applyTextCase(text,titleCaseMode);
+  const cCase=(text:string|number)=>applyTextCase(text,contentCaseMode);
+  const tStyle:{fontStyle?:'italic';textDecoration?:'underline'}={fontStyle:project.titleItalic?'italic':undefined,textDecoration:project.titleUnderline?'underline':undefined};
+  const cStyle:{fontStyle?:'italic';textDecoration?:'underline'}={fontStyle:project.contentItalic?'italic':undefined,textDecoration:project.contentUnderline?'underline':undefined};
+  const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
+  const sheetBg=project.designs[0]?.color||DEFAULT_MONTH_COLOR;
+  const yearAccent=project.designs[0]?.accent||'#5697d2';  // Caja del calendario (mm) centrada en la hoja A4. El padding se aplica dentro de cada cara.
+  const pad=clampNum(project.sheetPadding,0,0,40);
+  const boxWmm=clampNum(project.sheetWidth,170,100,210);
+  const boxHmm=clampNum(project.sheetHeight,283,100,297);
+  const boxW=boxWmm*MM_UNIT,boxH=boxHmm*MM_UNIT;
+  const boxX=(SHEET_W-boxW)/2,boxY=(SHEET_H-boxH)/2;
+  const base=Math.min(SHEET_BASE,boxH*.3),tab=Math.min(SHEET_TAB,boxH*.12);
+  const panelH=(boxH-base-tab)/2;
+  const k=boxW/SHEET_W;
+  const padPx=Math.min(pad*MM_UNIT,Math.min(boxW,panelH)/3);
+  const contentX=boxX+padPx,contentW=Math.max(20,boxW-padPx*2);
+  const contentY=padPx,contentH=Math.max(20,panelH-padPx*2);
+  const cardsLeft=contentX+contentW*.295,cardsRight=contentX+contentW*.98,gapX=6*k,cardW=(cardsRight-cardsLeft-gapX*2)/3;
+  const cardTop=contentY+12*k,gapY=8*k,cardH=(contentH-24*k-gapY)/2;
+  const headH=17*k,padX=4*k,colW=(cardW-padX*2)/7;
+  const weekY=headH+7.4*k,gridTop=headH+9.6*k,rowH=(cardH-gridTop-3*k)/6;
+  const yearSize=Math.min(40*k,100*k/Math.max(4,String(project.year).length*.6))*titleScale;
+  const illX=contentX+contentW*.02,illY=contentY+64*k,illW=contentW*.24,illH=Math.max(24,contentH-64*k-8*k);
+  const renderCard=(month:number,x:number,y:number)=>{
+    const cells=monthCells(project.year,month);
+    const monthHolidays=holidays[month]||[];
+    const accent=project.designs[month]?.accent||'#5697d2';
+    const name=tCase(MONTHS[month]);
+    const nameSize=Math.min(12.5*k*titleScale,(cardW-12*k)/(Math.max(1,name.length)*.58));
+    const r=6*k;
+    const headPath=`M ${x} ${y+headH} V ${y+r} Q ${x} ${y} ${x+r} ${y} H ${x+cardW-r} Q ${x+cardW} ${y} ${x+cardW} ${y+r} V ${y+headH} Z`;
+    return (
+      <g key={month}>
+        <rect x={x} y={y} width={cardW} height={cardH} rx={r} fill="#ffffff" stroke={tintHex(accent,.5)} strokeWidth={0.8*k}/>
+        <path d={headPath} fill={tintHex(accent,.42)}/>
+        <text x={x+cardW/2} y={y+headH*.72} textAnchor="middle" fontFamily={fontHeading} fontWeight={titleWeight||800} fontSize={nameSize} fill={shadeHex(accent,.45)} stroke="#ffffff" strokeWidth={nameSize*.14} strokeLinejoin="round" paintOrder="stroke" letterSpacing={titleSpacing*nameSize} {...tStyle}>{name}</text>
+        {SHEET_WEEKDAYS.map((d,i)=><text key={i} x={x+padX+(i+.5)*colW} y={y+weekY} textAnchor="middle" fontFamily={fontBody} fontWeight={contentWeight||800} fontSize={6*k*contentScale} fill={i===0?accent:'#4a4a4a'} letterSpacing={contentSpacing*6*k*contentScale} {...cStyle}>{cCase(d)}</text>)}
+        {cells.map((day,i)=>{
+          if(day===null)return null;
+          const col=i%7,row=Math.floor(i/7);
+          const cx=x+padX+(col+.5)*colW,cy=y+gridTop+row*rowH;
+          const holiday=monthHolidays.find(h=>h.day===day)||null;
+          const sunday=col===0;
+          // El número se centra con la altura real de la letra: antes usaba un desplazamiento
+          // fijo (rowH*.74) y al cambiar la escala del contenido quedaba arriba o abajo.
+          const daySize=8*k*contentScale,dayTrack=contentSpacing*daySize;
+          const dayBase=cy+rowH/2+daySize*.35;
+          return <g key={i}>
+            {holiday&&<title>{holiday.name}</title>}
+            <rect x={x+padX+col*colW} y={y+gridTop+row*rowH} width={colW} height={rowH} fill={holiday?HOLIDAY_CELL_FILL:'none'} fillOpacity={holiday?HOLIDAY_CELL_OPACITY:1} stroke={tintHex(accent,.14)} strokeWidth={0.22*k}/>
+            <text x={cx+dayTrack/2} y={dayBase} textAnchor="middle" fontFamily={fontBody} fontWeight={contentWeight||(sunday||holiday?700:500)} fontSize={daySize} fill={sunday||holiday?accent:'#2f2f2f'} letterSpacing={dayTrack} {...cStyle}>{cCase(day)}</text>
+          </g>;
+        })}
+      </g>
+    );
+  };
+  const panel=(prefix:string,start:number)=>(
+    <g>
+      {project.sheetImage&&<image href={project.sheetImage} x={boxX} y="0" width={boxW} height={panelH} preserveAspectRatio="xMidYMid slice" opacity={clampNum(project.sheetImageOpacity,100,10,100)/100}/>}
+      {[0,1,2,3,4,5].map(i=>renderCard(start+i,cardsLeft+(i%3)*(cardW+gapX),cardTop+Math.floor(i/3)*(cardH+gapY)))}
+    </g>
+  );
+  const faceView=face==='top'?{x:boxX,y:boxY,w:boxW,h:panelH}:face==='bottom'?{x:boxX,y:boxY+panelH,w:boxW,h:panelH}:{x:0,y:0,w:SHEET_W,h:SHEET_H};
+  const faceLayers=face==='both'?project.sheetLayers:project.sheetLayers.filter(l=>l.face===face);
+  const stack=(extra:{layers:CoverLayer[];transform?:string;viewX?:number;viewY?:number;viewW?:number;viewH?:number})=>(
+    <LayerStack layers={extra.layers} viewW={extra.viewW??SHEET_W} viewH={extra.viewH??SHEET_H} spaceW={SHEET_W} spaceH={SHEET_H} viewX={extra.viewX} viewY={extra.viewY} transform={extra.transform} selectedLayerId={selectedLayerId} onSelectLayer={onSelectLayer} onMoveLayer={onMoveLayer} contentFont={fontBody}/>
+  );
+  return (
+    <svg className={'calendar-svg'+(small?' small':'')} viewBox={`${faceView.x} ${faceView.y} ${faceView.w} ${faceView.h}`} preserveAspectRatio="none" role="img" aria-label={`Calendario ${project.year} en una hoja`} style={onMoveLayer?{touchAction:'none'}:undefined}>
+      <rect x={faceView.x} y={faceView.y} width={faceView.w} height={faceView.h} fill={sheetBg}/>
+      {face==='both'&&<>
+        <g transform={`rotate(180 ${boxX+boxW/2} ${boxY+panelH/2}) translate(0 ${boxY})`}>{panel('top',0)}</g>
+        {stack({layers:project.sheetLayers.filter(l=>l.face==='top'),transform:`rotate(180 ${boxX+boxW/2} ${boxY+panelH/2})`})}
+        <g transform={`translate(0 ${boxY+panelH})`}>{panel('bottom',6)}</g>
+        {stack({layers:project.sheetLayers.filter(l=>l.face==='bottom')})}
+        <rect x={boxX} y={boxY+panelH*2} width={boxW} height={base} fill={SHEET_FOLD_FILL}/>
+        <rect x={boxX} y={boxY+panelH*2+base} width={boxW} height={tab} fill={SHEET_TAB_FILL}/>
+        {[boxY+panelH,boxY+panelH*2,boxY+panelH*2+base].map(y=><line key={y} x1={boxX} x2={boxX+boxW} y1={y} y2={y} stroke="#dcdcdc" strokeWidth=".3" strokeDasharray="2 3"/>)}
+        <rect x={boxX} y={boxY} width={boxW} height={boxH} fill="none" stroke="#dcdcdc" strokeWidth=".3" strokeDasharray="2 3"/>
+      </>}
+      {face==='top'&&<>
+        <g transform={`translate(0 ${boxY})`}>{panel('top',0)}</g>
+        {stack({layers:faceLayers,viewX:boxX,viewY:boxY,viewW:boxW,viewH:panelH})}
+      </>}
+      {face==='bottom'&&<>
+        <g transform={`translate(0 ${boxY+panelH})`}>{panel('bottom',6)}</g>
+        {stack({layers:faceLayers,viewX:boxX,viewY:boxY+panelH,viewW:boxW,viewH:panelH})}
+      </>}
+    </svg>
+  );
+}
 function AccentPalettePicker({value,current,onSelect}:{value:string;current:string[];onSelect:(id:string)=>void}){
   const options=[...ACCENT_PALETTES.map(p=>({id:p.id,label:p.label,description:p.description,colors:p.colors})),{id:'manual',label:'Manual por mes',description:'Ajusta cada mes por separado',colors:current}];
   return (
@@ -988,19 +1296,20 @@ function DesignCard({meta,onOpen,onDuplicate,onDelete}:{meta:DesignMeta;onOpen:(
     return()=>{alive=false;if(url)URL.revokeObjectURL(url)};
   },[meta.id,meta.updatedAt]);
   const preview={...project.designs[0],image:image||project.designs[0].image};
+  const single=project.kind==='single';
   const open=()=>onOpen(meta.id);
   const onKey=(e:KeyboardEvent<HTMLElement>)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}};
   return (
     <article className="design-card">
       <div className="design-card-preview" role="button" tabIndex={0} aria-label={`Editar ${meta.name}`} onClick={open} onKeyDown={onKey}>
-        <div className="design-card-frame" style={{aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}>
-          <Calendar project={project} month={0} design={preview} small/>
+        <div className="design-card-frame" style={{aspectRatio:single?'210 / 297':`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}>
+          {single?<SingleSheet project={project} small/>:<Calendar project={project} month={0} design={preview} small/>}
         </div>
       </div>
       <div className="design-card-body">
         <div className="design-card-info" role="button" tabIndex={0} onClick={open} onKeyDown={onKey}>
           <strong>{meta.name}</strong>
-          <span>{meta.year} · Editado {new Date(meta.updatedAt).toLocaleDateString('es',{day:'numeric',month:'short',year:'numeric'})}</span>
+          <span>{meta.year} · {single?'1 hoja':'Anillado'} · Editado {new Date(meta.updatedAt).toLocaleDateString('es',{day:'numeric',month:'short',year:'numeric'})}</span>
         </div>
         <div className="design-card-actions">
           <button type="button" title="Duplicar diseño" aria-label={`Duplicar ${meta.name}`} onClick={()=>onDuplicate(meta)}><Copy size={14}/></button>
@@ -1014,7 +1323,7 @@ function DesignCard({meta,onOpen,onDuplicate,onDelete}:{meta:DesignMeta;onOpen:(
 export default function App(){
   const [ready,setReady]=useState(false);
   const [index,setIndex]=useState<DesignMeta[]>([]);
-  const [view,setView]=useState<'home'|'editor'>('home');
+  const [view,setView]=useState<'home'|'designs'|'editor'>('home');
   const [activeId,setActiveId]=useState<string|null>(null);
   const [designName,setDesignName]=useState('');
   const [project,setProject]=useState<Project|null>(null);
@@ -1023,6 +1332,7 @@ export default function App(){
   const [saved,setSaved]=useState(false);
   const [selectedPage,setSelectedPage]=useState<number|null>(null);
   const [selectedLayerId,setSelectedLayerId]=useState<string|null>(null);
+  const [sheetFace,setSheetFace]=useState<'top'|'bottom'>('top');
   const [tool,setTool]=useState<'photo'|'color'|'notes'|'accent'|'layers'|null>(null);
   const [headerTool,setHeaderTool]=useState<'font'|'layout'|'orientation'|'size'|'grid'|'page'|'accent'|'holidays'|null>(null);
   const projectRef=useRef<Project|null>(null);
@@ -1034,6 +1344,7 @@ export default function App(){
   const activeIdRef=useRef<string|null>(null);
   activeIdRef.current=activeId;
   const [newYear,setNewYear]=useState(()=>new Date().getFullYear());
+  const [selectedKind,setSelectedKind]=useState<CalendarKind>('bound');
   const [newName,setNewName]=useState(()=>`Calendario ${new Date().getFullYear()}`);
 
   useEffect(()=>{
@@ -1073,6 +1384,22 @@ export default function App(){
         setProject(p=>activeIdRef.current===id&&p?{...p,cover:{...p.cover,layers:p.cover.layers.map(l=>urls.has(l.id)?{...l,src:urls.get(l.id)!}:l)}}:p);
       });
     }
+    idbGet(`${id}-sheet-bg`).catch(()=>null).then(blob=>{
+      if(!alive||!blob)return;
+      const url=URL.createObjectURL(blob);
+      if(activeIdRef.current!==id){URL.revokeObjectURL(url);return}
+      setProject(p=>activeIdRef.current===id&&p?{...p,sheetImage:url}:p);
+    });
+    const sheetIds=(projectRef.current?.sheetLayers||[]).filter(l=>l.type==='image'&&!l.src).map(l=>l.id);
+    if(sheetIds.length){
+      Promise.all(sheetIds.map(layerId=>idbGet(`${id}-sheet-${layerId}`).catch(()=>null))).then(blobs=>{
+        if(!alive||activeIdRef.current!==id)return;
+        const urls=new Map<string,string>();
+        sheetIds.forEach((layerId,i)=>{if(blobs[i])urls.set(layerId,URL.createObjectURL(blobs[i]!))});
+        if(!urls.size)return;
+        setProject(p=>activeIdRef.current===id&&p?{...p,sheetLayers:p.sheetLayers.map(l=>urls.has(l.id)?{...l,src:urls.get(l.id)!}:l)}:p);
+      });
+    }
     return()=>{alive=false};
   },[activeId,view]);
 
@@ -1082,7 +1409,7 @@ export default function App(){
     localStorage.setItem(designKey(id),serializeProject(p));
     setIndex(prev=>{
       const exists=prev.some(m=>m.id===id);
-      const next=exists?prev.map(m=>m.id===id?{...m,name:clean,year:p.year,updatedAt:now}:m):[...prev,{id,name:clean,year:p.year,createdAt:now,updatedAt:now}];
+      const next=exists?prev.map(m=>m.id===id?{...m,name:clean,year:p.year,kind:p.kind,updatedAt:now}:m):[...prev,{id,name:clean,year:p.year,kind:p.kind,createdAt:now,updatedAt:now}];
       saveIndex(next);
       return next;
     });
@@ -1102,6 +1429,8 @@ export default function App(){
 
   const pages=useMemo(()=>{
     if(!project)return {pw:210,ph:297,cols:0,rows:0,capacity:0};
+    // El calendario de una hoja ocupa siempre una única hoja A4 vertical.
+    if(project.kind==='single')return {pw:210,ph:297,cols:1,rows:1,capacity:1};
     const pw=project.orientation==='portrait'?210:297,ph=project.orientation==='portrait'?297:210;
     const margin=Math.max(0,Number.isFinite(project.margin)?project.margin:0),gap=Math.max(0,Number.isFinite(project.gap)?project.gap:0);
     const valid=Number.isFinite(project.width)&&Number.isFinite(project.height)&&project.width>0&&project.height>0;
@@ -1111,7 +1440,7 @@ export default function App(){
     const rows=valid?Math.max(1,Math.floor((ph-2*margin+gap)/(inset+project.height+gap))):0;
     return {pw,ph,cols,rows,capacity:cols*rows};
   },[project]);
-  const totalPages=pages.capacity?Math.ceil(TOTAL_ITEMS/pages.capacity):0;
+  const totalPages=pages.capacity?(project?.kind==='single'?1:Math.ceil(TOTAL_ITEMS/pages.capacity)):0;
 
   function flushSave(){
     if(view==='editor'&&project&&activeId&&projectDesignIdRef.current===activeId){
@@ -1119,9 +1448,7 @@ export default function App(){
     }
   }
 
-  function goHome(){
-    flushSave();
-    setView('home');
+  function resetEditorState(){
     projectDesignIdRef.current=null;
     setActiveId(null);
     setProject(null);
@@ -1133,11 +1460,32 @@ export default function App(){
     setZoom(1);
   }
 
+  // Vuelve a la lista de diseños del tipo que se estaba editando.
+  function goHome(){
+    flushSave();
+    setSelectedKind(project?.kind??selectedKind);
+    setView('designs');
+    resetEditorState();
+  }
+
+  // Vuelve al selector de tipo de calendario.
+  function goKinds(){
+    flushSave();
+    setView('home');
+    resetEditorState();
+  }
+
+  function openKind(kind:CalendarKind){
+    setSelectedKind(kind);
+    setView('designs');
+  }
+
   function openDesign(id:string){
     const meta=index.find(m=>m.id===id);
     if(!meta)return;
     const p=parseProject(localStorage.getItem(designKey(id)),meta.year);
     projectDesignIdRef.current=id;
+    setSelectedKind(meta.kind);
     setActiveId(id);
     setDesignName(meta.name);
     setProject(p);
@@ -1165,9 +1513,9 @@ export default function App(){
     if(!Number.isFinite(year)||year<1900||year>2200){alert('Ingresa un año válido (entre 1900 y 2200).');return}
     const name=newName.trim()||`Calendario ${year}`;
     const id=newId();
-    const p=fresh(year);
+    const p=fresh(year,selectedKind);
     const now=Date.now();
-    const meta:DesignMeta={id,name,year,createdAt:now,updatedAt:now};
+    const meta:DesignMeta={id,name,year,kind:selectedKind,createdAt:now,updatedAt:now};
     try{
       localStorage.setItem(designKey(id),serializeProject(p));
       const next=[meta,...index];
@@ -1192,7 +1540,7 @@ export default function App(){
     try{
       const p=parseProject(localStorage.getItem(designKey(meta.id)),meta.year);
       const id=newId(),now=Date.now();
-      const copy:DesignMeta={id,name:`${meta.name} (copia)`,year:p.year,createdAt:now,updatedAt:now};
+      const copy:DesignMeta={id,name:`${meta.name} (copia)`,year:p.year,kind:p.kind,createdAt:now,updatedAt:now};
       localStorage.setItem(designKey(id),serializeProject(p));
       for(let i=0;i<12;i++){
         const blob=await idbGet(`${meta.id}-${i}`);
@@ -1222,8 +1570,8 @@ export default function App(){
 
   if(!ready)return <div className="app-shell"><header className="topbar"><div className="brand"><div className="brand-icon"><CalendarDays size={21}/></div><div><strong>Mundo Inicial</strong><span>Generador de calendarios</span></div></div></header><main><div className="home-loading">Cargando diseños…</div></main></div>;
 
-  if(view==='home'||!project||!activeId){
-    const years=[...new Set(index.map(m=>m.year))].sort((a,b)=>b-a);
+  if(view==='home'){
+    const sampleYear=new Date().getFullYear();
     return (
       <div className="app-shell">
         <header className="topbar">
@@ -1232,19 +1580,67 @@ export default function App(){
         </header>
         <main>
           <section className="intro home-intro">
-            <div><div className="eyebrow">TUS CALENDARIOS</div><h1>Mis diseños</h1><p>Crea calendarios independientes por año, guárdalos y edítalos cuando quieras.</p></div>
+            <div><div className="eyebrow">ELIGE UN TIPO</div><h1>¿Qué calendario quieres crear?</h1><p>Elige el tipo de calendario para ver y editar sus diseños. Cada tipo guarda sus diseños por separado.</p></div>
+          </section>
+          <div className="kind-grid">
+            {([
+              {value:'bound' as const,label:'Calendario anillado',hint:'12 meses + portada repartidos en hojas A4, con área de perforado.',Icon:Files},
+              {value:'single' as const,label:'Calendario 1 hoja',hint:'Los 12 meses en una sola hoja A4, con dos bloques espejados.',Icon:File},
+            ]).map(o=>{
+              const count=index.filter(m=>m.kind===o.value).length;
+              const sample=fresh(sampleYear,o.value);
+              return (
+                <button key={o.value} type="button" className="kind-card" onClick={()=>openKind(o.value)}>
+                  <span className="kind-card-preview">
+                    {o.value==='single'?<SingleSheet project={sample} small/>:<Calendar project={sample} month={0} design={sample.designs[0]} small/>}
+                  </span>
+                  <span className="kind-card-body">
+                    <span className="kind-card-icon"><o.Icon size={16}/></span>
+                    <strong>{o.label}</strong>
+                    <small>{o.hint}</small>
+                    <em>{count} {count===1?'diseño':'diseños'}</em>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </main>
+        <footer><span>MUNDO INICIAL <i>·</i> Hecho para imprimir con cariño</span><span>Tus diseños se guardan en este dispositivo</span></footer>
+      </div>
+    );
+  }
+
+  if(view==='designs'||!project||!activeId){
+    const kindList=index.filter(m=>m.kind===selectedKind);
+    const years=[...new Set(kindList.map(m=>m.year))].sort((a,b)=>b-a);
+    return (
+      <div className="app-shell">
+        <header className="topbar">
+          <div className="brand"><div className="brand-icon"><CalendarDays size={21}/></div><div><strong>Mundo Inicial</strong><span>Generador de calendarios</span></div></div>
+          <div className="save-state"><span className="save-dot"/>{kindList.length} {kindList.length===1?'diseño guardado':'diseños guardados'}</div>
+        </header>
+        <main>
+          <section className="intro home-intro">
+            <div>
+              <button type="button" className="back-link" onClick={goKinds}><ChevronLeft size={16}/> Tipos de calendario</button>
+              <div className="eyebrow">{selectedKind==='single'?'CALENDARIO 1 HOJA':'CALENDARIO ANILLADO'}</div>
+              <h1>Mis diseños</h1>
+              <p>{selectedKind==='single'?'Diseños de una sola hoja A4 con los 12 meses.':'Diseños de 12 meses + portada en hojas A4.'}</p>
+            </div>
             <form className="new-design-card" onSubmit={createDesign}>
-              <div className="new-design-fields">
-                <label>NOMBRE<input aria-label="Nombre del nuevo diseño" value={newName} onChange={e=>setNewName(e.target.value)} placeholder={`Calendario ${newYear}`}/></label>
-                <label>AÑO<input aria-label="Año del nuevo diseño" type="number" value={newYear} onChange={e=>changeNewYear(Number(e.target.value))}/></label>
+              <div className="new-design-row">
+                <div className="new-design-fields">
+                  <label>NOMBRE<input aria-label="Nombre del nuevo diseño" value={newName} onChange={e=>setNewName(e.target.value)} placeholder={`Calendario ${newYear}`}/></label>
+                  <label>AÑO<input aria-label="Año del nuevo diseño" type="number" value={newYear} onChange={e=>changeNewYear(Number(e.target.value))}/></label>
+                </div>
+                <button className="primary" type="submit"><Plus size={16}/> Crear diseño</button>
               </div>
-              <button className="primary" type="submit"><Plus size={16}/> Crear diseño</button>
             </form>
           </section>
-          {index.length===0
-            ?<section className="empty-designs"><div className="empty-icon"><CalendarDays size={26}/></div><h2>Aún no tienes diseños</h2><p>Crea tu primer calendario con el formulario de arriba para empezar a editarlo.</p></section>
+          {kindList.length===0
+            ?<section className="empty-designs"><div className="empty-icon"><CalendarDays size={26}/></div><h2>Aún no tienes diseños</h2><p>Crea tu primer {selectedKind==='single'?'calendario de 1 hoja':'calendario anillado'} con el formulario de arriba para empezar a editarlo.</p></section>
             :years.map(year=>{
-              const list=index.filter(m=>m.year===year).sort((a,b)=>b.updatedAt-a.updatedAt);
+              const list=kindList.filter(m=>m.year===year).sort((a,b)=>b.updatedAt-a.updatedAt);
               return (
                 <section className="designs-section" key={year}>
                   <div className="designs-head"><div><div className="eyebrow">CALENDARIOS</div><h2>{year}</h2></div><span>{list.length} {list.length===1?'diseño':'diseños'}</span></div>
@@ -1261,7 +1657,15 @@ export default function App(){
   const isCover=active===-1;
   const previewMonth=isCover?0:active;
   const d=project.designs[previewMonth]||project.designs[0];
-  const selectedLayer=project.cover.layers.find(l=>l.id===selectedLayerId)||null;
+  const activeLayers=project?(project.kind==='single'?project.sheetLayers:project.cover.layers):[];
+  const faceLayers=project?.kind==='single'?activeLayers.filter(l=>l.face===sheetFace):activeLayers;
+  const selectedLayer=activeLayers.find(l=>l.id===selectedLayerId)||null;
+  const sheetFaceAspect=(()=>{
+    if(!project)return 210/297;
+    const w=clampNum(project.sheetWidth,170,100,210),h=clampNum(project.sheetHeight,283,100,297);
+    const panel=Math.max(20,(h-Math.min(50,h*.3)-Math.min(10,h*.12))/2);
+    return w/panel;
+  })();
   const previewWidth=Math.min(560,480*Math.max(1,project.width)/Math.max(1,project.height));
 
   function selectActive(next:number){
@@ -1280,10 +1684,16 @@ export default function App(){
     if(key==='year'){
       const y=Math.floor(Number(value));
       if(!Number.isFinite(y)||y<1900||y>2200)return;
-      setProject(p=>p?{...p,year:y}:p);
+      setProject(p=>p?{...p,year:y,sheetLayers:p.sheetLayers.map(l=>l.role==='year'?{...l,text:String(y)}:l)}:p);
       return;
     }
     setProject(p=>p?{...p,[key]:value}:p);
+  }
+
+  function resetSheet(){
+    if(activeId){try{void idbDelete(`${activeId}-sheet-bg`)}catch{}}
+    if(project?.sheetImage?.startsWith('blob:'))URL.revokeObjectURL(project.sheetImage);
+    setProject(p=>p?{...p,sheetImage:null,sheetImageOpacity:100,accentPalette:'manual',designs:p.designs.map(d=>({...d,color:DEFAULT_MONTH_COLOR,accent:'#5697d2'}))}:p);
   }
 
   function resetTypography(){
@@ -1324,24 +1734,38 @@ export default function App(){
   }
 
   function updateLayer(id:string,patch:Partial<CoverLayer>){
-    setProject(p=>p?{...p,cover:{...p.cover,layers:p.cover.layers.map(l=>l.id===id?{...l,...patch}:l)}}:p);
+    setProject(p=>{
+      if(!p)return p;
+      if(p.kind==='single')return {...p,sheetLayers:p.sheetLayers.map(l=>l.id===id?{...l,...patch}:l)};
+      return {...p,cover:{...p.cover,layers:p.cover.layers.map(l=>l.id===id?{...l,...patch}:l)}};
+    });
   }
 
   function addTextLayer(){
-    const layer=freshLayer('text');
-    setProject(p=>p?{...p,cover:{...p.cover,layers:[...p.cover.layers,layer]}}:p);
+    const face:CoverLayer['face']=project?.kind==='single'?sheetFace:'top';
+    const layer={...freshLayer('text'),face,y:project?.kind==='single'?(face==='top'?21:58):50};
+    setProject(p=>{
+      if(!p)return p;
+      if(p.kind==='single')return {...p,sheetLayers:[...p.sheetLayers,layer]};
+      return {...p,cover:{...p.cover,layers:[...p.cover.layers,layer]}};
+    });
     setSelectedLayerId(layer.id);
   }
 
   async function addImageLayer(file?:File){
     if(!file||!activeId)return;
     if(!file.type.startsWith('image/')){alert('Selecciona un archivo de imagen.');return}
-    const layer=freshLayer('image');
+    const face:CoverLayer['face']=project?.kind==='single'?sheetFace:'top';
+    const layer={...freshLayer('image'),face,y:project?.kind==='single'?(face==='top'?21:58):50};
     let src:string;
-    try{await idbPut(`${activeId}-cover-${layer.id}`,file);src=URL.createObjectURL(file)}
+    try{await idbPut(`${activeId}-${project?.kind==='single'?'sheet':'cover'}-${layer.id}`,file);src=URL.createObjectURL(file)}
     catch{src=await blobToDataUrl(file)}
     layer.src=src;layer.aspect=await loadImageAspect(src);
-    setProject(p=>p?{...p,cover:{...p.cover,layers:[...p.cover.layers,layer]}}:p);
+    setProject(p=>{
+      if(!p)return p;
+      if(p.kind==='single')return {...p,sheetLayers:[...p.sheetLayers,layer]};
+      return {...p,cover:{...p.cover,layers:[...p.cover.layers,layer]}};
+    });
     setSelectedLayerId(layer.id);
   }
 
@@ -1349,9 +1773,10 @@ export default function App(){
     if(!file||!activeId)return;
     if(!file.type.startsWith('image/')){alert('Selecciona un archivo de imagen.');return}
     if(!project)return;
-    const previous=project.cover.layers.find(l=>l.id===layerId);
+    const single=project.kind==='single';
+    const previous=(single?project.sheetLayers:project.cover.layers).find(l=>l.id===layerId);
     let src:string;
-    try{await idbPut(`${activeId}-cover-${layerId}`,file);src=URL.createObjectURL(file)}
+    try{await idbPut(`${activeId}-${single?'sheet':'cover'}-${layerId}`,file);src=URL.createObjectURL(file)}
     catch{src=await blobToDataUrl(file)}
     const aspect=await loadImageAspect(src);
     updateLayer(layerId,{src,aspect});
@@ -1360,21 +1785,29 @@ export default function App(){
 
   async function deleteLayer(id:string){
     if(!project)return;
-    const layer=project.cover.layers.find(l=>l.id===id);
+    const single=project.kind==='single';
+    const layers=single?project.sheetLayers:project.cover.layers;
+    const layer=layers.find(l=>l.id===id);
     if(!layer)return;
-    if(layer.type==='image'&&activeId){try{await idbDelete(`${activeId}-cover-${id}`)}catch{}}
+    if(layer.type==='image'&&activeId){try{await idbDelete(`${activeId}-${single?'sheet':'cover'}-${id}`)}catch{}}
     if(layer.src?.startsWith('blob:'))URL.revokeObjectURL(layer.src);
-    const remaining=project.cover.layers.filter(l=>l.id!==id);
-    setProject(p=>p?{...p,cover:{...p.cover,layers:remaining}}:p);
+    const remaining=layers.filter(l=>l.id!==id);
+    setProject(p=>{
+      if(!p)return p;
+      if(p.kind==='single')return {...p,sheetLayers:remaining,sheetYearLayer:layer.role==='year'?false:p.sheetYearLayer};
+      return {...p,cover:{...p.cover,layers:remaining}};
+    });
     if(selectedLayerId===id)setSelectedLayerId(remaining.length?remaining[remaining.length-1].id:null);
   }
 
   function moveLayer(id:string,dir:1|-1){
     setProject(p=>{
       if(!p)return p;
-      const layers=[...p.cover.layers],idx=layers.findIndex(l=>l.id===id),target=idx+dir;
+      const source=p.kind==='single'?p.sheetLayers:p.cover.layers;
+      const layers=[...source],idx=layers.findIndex(l=>l.id===id),target=idx+dir;
       if(idx<0||target<0||target>=layers.length)return p;
       [layers[idx],layers[target]]=[layers[target],layers[idx]];
+      if(p.kind==='single')return {...p,sheetLayers:layers};
       return {...p,cover:{...p.cover,layers}};
     });
   }
@@ -1414,6 +1847,24 @@ export default function App(){
     if(project?.cover.image)void removeCoverBackground();
   }
 
+  async function uploadSheetBackground(file?:File){
+    if(!file||!activeId)return;
+    if(!file.type.startsWith('image/')){alert('Selecciona un archivo de imagen.');return}
+    const previous=project?.sheetImage;
+    let src:string;
+    try{await idbPut(`${activeId}-sheet-bg`,file);src=URL.createObjectURL(file)}
+    catch{src=await blobToDataUrl(file)}
+    setProject(p=>p?{...p,sheetImage:src}:p);
+    if(previous?.startsWith('blob:'))URL.revokeObjectURL(previous);
+  }
+
+  async function removeSheetBackground(){
+    if(!activeId||!project)return;
+    try{await idbDelete(`${activeId}-sheet-bg`)}catch{}
+    if(project.sheetImage?.startsWith('blob:'))URL.revokeObjectURL(project.sheetImage);
+    setProject(p=>p?{...p,sheetImage:null}:p);
+  }
+
   async function upload(file?:File){
     if(!file||!activeId||active<0)return;
     if(!file.type.startsWith('image/')){alert('Selecciona un archivo de imagen.');return}
@@ -1447,6 +1898,18 @@ export default function App(){
   async function exportPng(){
     if(!project)return;
     if(!pages.capacity){alert('El calendario no cabe en la hoja A4 con estas dimensiones. Ajusta tamaño o márgenes.');return}
+    if(project.kind==='single'){
+      try{
+        const svg=document.querySelector<SVGSVGElement>('.print-page-svg');
+        if(!svg)throw new Error('No se encontró la hoja de la vista previa.');
+        const png=await renderPagePng(svg,210,297,300);
+        const buffer=png.buffer.slice(png.byteOffset,png.byteOffset+png.byteLength) as ArrayBuffer;
+        const url=URL.createObjectURL(new Blob([buffer],{type:'image/png'})),link=document.createElement('a');
+        link.href=url;link.download=`calendario_${project.year}_1hoja.png`;link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }catch(e){alert(`No se pudo generar la imagen: ${e instanceof Error?e.message:'error desconocido'}`)}
+      return;
+    }
     try{
       const items=Array.from(document.querySelectorAll<SVGSVGElement>('.print-page-svg svg.calendar-svg'));
       if(items.length!==TOTAL_ITEMS)throw new Error('No se encontraron todos los meses de la vista previa.');
@@ -1477,6 +1940,12 @@ export default function App(){
   }
 
   const printPageSvg=(pageIndex:number,className='print-page-svg')=>{
+    if(project.kind==='single')return (
+      <svg className={className} style={className==='print-page-full'?{width:`${Math.min(window.innerWidth*.82,window.innerHeight*.76*210/297)}px`}:undefined} viewBox="0 0 210 297" overflow="hidden" role="img" aria-label="Vista completa de la hoja única">
+        <rect width="210" height="297" fill="#fff"/>
+        <svg x="0" y="0" width="210" height="297" viewBox={`0 0 ${SHEET_W} ${SHEET_H}`} preserveAspectRatio="none"><SingleSheet project={project} face="both"/></svg>
+      </svg>
+    );
     const count=Math.min(pages.capacity,TOTAL_ITEMS-pageIndex*pages.capacity);
     const actualCols=pages.cols?Math.max(1,Math.min(pages.cols,count)):1,actualRows=pages.cols?Math.ceil(count/Math.max(1,pages.cols)):1;
     const inset=project.perforation?PERFORATION_TOP_MM:0;
@@ -1510,10 +1979,12 @@ export default function App(){
       <header className="topbar editor-topbar">
         <div className="brand"><div className="brand-icon"><CalendarDays size={21}/></div><div><strong>Mundo Inicial</strong><span>Generador de calendarios</span></div></div>
         <div className="topbar-pills">
-          <span className="pill"><CalendarDays size={14}/> 12 meses + portada</span>
-          <span className="pill"><LayoutGrid size={14}/> {pages.capacity || '—'} por hoja</span>
-          <span className="pill"><Files size={14}/> {pages.capacity?Math.ceil(TOTAL_ITEMS/pages.capacity):'—'} hojas A4</span>
-          <span className={'pill status'+(saved?' ok':'')}>{saved?<Check size={14}/>:<RefreshCw size={14} className="spin"/>} {saved?'Guardado':'Guardando…'}</span>
+          {project.kind==='single'
+            ?<><span className="pill"><File size={14}/> 1 hoja A4</span><span className="pill"><CalendarDays size={14}/> 12 meses</span></>
+            :<><span className="pill"><CalendarDays size={14}/> 12 meses + portada</span>
+              <span className="pill"><LayoutGrid size={14}/> {pages.capacity || '—'} por hoja</span>
+              <span className="pill"><Files size={14}/> {pages.capacity?Math.ceil(TOTAL_ITEMS/pages.capacity):'—'} hojas A4</span></>}
+          <span className={'pill status'+(saved?' ok':'')}>{saved?<Check size={14}/>:<RefreshCw size={14} className="spin"/>} {saved?'Guardado':'Guardando...'}</span>
         </div>
         <div className="header-tools" role="toolbar" aria-label="Configuración general">
           <div className="header-tool-wrap">
@@ -1603,6 +2074,7 @@ export default function App(){
               <p className="tool-hint">Se aplica a los 12 meses y a la exportación en PDF. «Original» conserva el grosor y las mayúsculas propias de cada diseño.</p>
             </div>}
           </div>
+          {project.kind!=='single'&&<>
           <div className="header-tool-wrap">
             <button type="button" className={'header-tool-btn'+(headerTool==='layout'?' active':'')} aria-label="Diseño del calendario" aria-expanded={headerTool==='layout'} title="Diseño del calendario" onClick={()=>setHeaderTool(t=>t==='layout'?null:'layout')}><LayoutTemplate size={17}/></button>
             {headerTool==='layout'&&<div className="editor-popover editor-popover-layout" role="dialog" aria-label="Diseño del calendario">
@@ -1669,6 +2141,7 @@ export default function App(){
               </div>
             </div>}
           </div>
+          </>}
           <div className="header-tool-wrap">
             <button type="button" className={'header-tool-btn'+(headerTool==='size'?' active':'')} aria-label="Tamaño del calendario" aria-expanded={headerTool==='size'} title="Tamaño del calendario" onClick={()=>setHeaderTool(t=>t==='size'?null:'size')}><Ruler size={17}/></button>
             {headerTool==='size'&&<div className="editor-popover" role="dialog" aria-label="Tamaño del calendario">
@@ -1677,16 +2150,37 @@ export default function App(){
                 <button type="button" className="panel-close" aria-label="Cerrar tamaño" onClick={()=>setHeaderTool(null)}><X size={16}/></button>
               </div>
               <div className="setting-block">
-                <div className="section-label"><Ruler size={13}/> TAMAÑO DEL CALENDARIO <small>milímetros</small></div>
-                <div className="dimension-fields">
-                  <label>Ancho<input type="number" min="20" value={project.width} onChange={e=>update('width',Number(e.target.value))}/></label>
-                  <span>×</span>
-                  <label>Alto<input type="number" min="20" value={project.height} onChange={e=>update('height',Number(e.target.value))}/></label>
-                </div>
-                <p className="tool-hint">Tamaño de cada mes en milímetros dentro de la hoja A4.</p>
+                {project.kind==='single'
+                  ?<>
+                    <div className="section-label"><Ruler size={13}/> TAMAÑO DEL CALENDARIO <small>milímetros</small></div>
+                    <div className="dimension-fields">
+                      <label>Ancho<input type="number" min="100" max="210" value={project.sheetWidth} onChange={e=>update('sheetWidth',clampNum(e.target.value,170,100,210))}/></label>
+                      <span>×</span>
+                      <label>Alto<input type="number" min="100" max="297" value={project.sheetHeight} onChange={e=>update('sheetHeight',clampNum(e.target.value,283,100,297))}/></label>
+                    </div>
+                    <button type="button" className="subtle" onClick={()=>{update('sheetWidth',170);update('sheetHeight',283)}}><RotateCcw size={14}/> Restablecer 170 × 283 mm</button>
+                    <label className="field-label">PADDING DE LA CARA (4 LADOS)
+                      <div className="range-row">
+                        <input aria-label="Padding uniforme" type="range" min={0} max={30} step={1} value={clampNum(project.sheetPadding,0,0,40)} onChange={e=>update('sheetPadding',Number(e.target.value))}/>
+                        <span>{clampNum(project.sheetPadding,0,0,40)} mm</span>
+                      </div>
+                    </label>
+                    <p className="tool-hint">El padding se aplica dentro de cada cara: separa el año, el texto y las tarjetas de los bordes del contenedor, sin cambiar el tamaño de la hoja ni de la base.</p>
+                    <p className="tool-hint">El calendario se centra en la hoja A4 con marcas de corte tenues. La base de 5 cm y la pestaña de 1 cm se mantienen dentro de este tamaño.</p>
+                  </>
+                  :<>
+                    <div className="section-label"><Ruler size={13}/> TAMAÑO DEL CALENDARIO <small>milímetros</small></div>
+                    <div className="dimension-fields">
+                      <label>Ancho<input type="number" min="20" value={project.width} onChange={e=>update('width',Number(e.target.value))}/></label>
+                      <span>×</span>
+                      <label>Alto<input type="number" min="20" value={project.height} onChange={e=>update('height',Number(e.target.value))}/></label>
+                    </div>
+                    <p className="tool-hint">Tamaño de cada mes en milímetros dentro de la hoja A4.</p>
+                  </>}
               </div>
             </div>}
           </div>
+          {project.kind!=='single'&&<>
           <div className="header-tool-wrap">
             <button type="button" className={'header-tool-btn'+(headerTool==='grid'?' active':'')} aria-label="Distribución en A4" aria-expanded={headerTool==='grid'} title="Distribución en A4" onClick={()=>setHeaderTool(t=>t==='grid'?null:'grid')}><LayoutGrid size={17}/></button>
             {headerTool==='grid'&&<div className="editor-popover" role="dialog" aria-label="Distribución en A4">
@@ -1706,6 +2200,7 @@ export default function App(){
               </div>
             </div>}
           </div>
+          </>}
           <div className="header-tool-wrap">
             <button type="button" className={'header-tool-btn'+(headerTool==='accent'?' active':'')} aria-label="Paletas de acento" aria-expanded={headerTool==='accent'} title="Paletas de acento globales" onClick={()=>setHeaderTool(t=>t==='accent'?null:'accent')}><Droplet size={17}/></button>
             {headerTool==='accent'&&<div className="editor-popover editor-popover-accent" role="dialog" aria-label="Paletas de acento">
@@ -1788,7 +2283,14 @@ export default function App(){
       <main>
         <section className={'editor-main'+(tool?' has-panel':'')}>
           <nav className="editor-rail" aria-label={isCover?'Herramientas de la portada':'Herramientas del mes'}>
-            {isCover?<>
+            {project.kind==='single'?<>
+              <div className="rail-group">
+                <button type="button" className={'rail-btn'+(tool==='accent'?' active':'')} aria-label="Paleta de acento de la hoja" aria-pressed={tool==='accent'} title="Paleta de acento de la hoja" onClick={()=>setTool(t=>t==='accent'?null:'accent')}><Droplet size={18}/></button>
+                <button type="button" className={'rail-btn'+(tool==='layers'?' active':'')} aria-label="Capas de la hoja" aria-pressed={tool==='layers'} title="Capas de la hoja" onClick={()=>setTool(t=>t==='layers'?null:'layers')}><Layers size={18}/></button>
+              </div>
+              <span className="rail-divider"/>
+              <button type="button" className="rail-btn danger" aria-label="Restablecer la hoja" title="Restablecer la hoja" onClick={resetSheet}><RotateCcw size={18}/></button>
+            </>:isCover?<>
               <div className="rail-group">
                 <button type="button" className={'rail-btn'+(tool==='layers'?' active':'')} aria-label="Capas de la portada" aria-pressed={tool==='layers'} title="Capas de la portada" onClick={()=>setTool(t=>t==='layers'?null:'layers')}><Layers size={18}/></button>
                 <button type="button" className={'rail-btn'+(tool==='color'?' active':'')} aria-label="Fondo de la portada" aria-pressed={tool==='color'} title="Fondo de la portada" onClick={()=>setTool(t=>t==='color'?null:'color')}><Palette size={18}/></button>
@@ -1814,15 +2316,15 @@ export default function App(){
                   {tool==='layers'?<Layers size={18}/>:tool==='photo'?<ImagePlus size={18}/>:tool==='color'?<Palette size={18}/>:tool==='notes'?<Type size={18}/>:<Droplet size={18}/>}
                 </div>
                 <div>
-                  <div className="eyebrow">{isCover?`PORTADA · ${project.year}`:`MES ${String(active+1).padStart(2,'0')} · ${project.year}`}</div>
+                  <div className="eyebrow">{isCover?`PORTADA · ${project.year}`:project.kind==='single'?`HOJA ÚNICA · ${project.year}`:`MES ${String(active+1).padStart(2,'0')} · ${project.year}`}</div>
                   <h3>{isCover?(tool==='layers'?'Capas de la portada':'Fondo de la portada'):tool==='photo'?'Fotografía':tool==='color'?'Color de fondo':tool==='notes'?'Notas del mes':'Color de acento'}</h3>
                 </div>
               </div>
               <button type="button" className="panel-close" aria-label="Cerrar opciones" onClick={()=>setTool(null)}><X size={16}/></button>
             </div>
 
-            {tool==='layers'&&isCover&&<div className="setting-block cover-layers-panel">
-              <div className="section-label"><Layers size={13}/> CAPAS DE LA PORTADA</div>
+            {tool==='layers'&&(isCover||project.kind==='single')&&<div className="setting-block cover-layers-panel">
+              <div className="section-label"><Layers size={13}/> {project.kind==='single'?`CAPAS DE LA CARA ${sheetFace==='top'?'SUPERIOR':'INFERIOR'}`:'CAPAS DE LA PORTADA'}</div>
               <div className="cover-add-row">
                 <label className="upload-box">
                   <input type="file" accept="image/*" onChange={e=>{void addImageLayer(e.target.files?.[0]);e.target.value=''}}/>
@@ -1830,10 +2332,10 @@ export default function App(){
                 </label>
                 <button type="button" className="cover-add-text" onClick={addTextLayer}><Type size={15}/> Agregar texto</button>
               </div>
-              {project.cover.layers.length===0
-                ?<p className="tool-hint">Agrega imágenes y textos. Puedes superponerlos en cualquier orden y arrastrarlos directamente sobre la portada.</p>
+              {faceLayers.length===0
+                ?<p className="tool-hint">Agrega imágenes y textos. Puedes superponerlos en cualquier orden y arrastrarlos directamente sobre la hoja.</p>
                 :<div className="cover-layer-list">
-                  {[...project.cover.layers].reverse().map(layer=>(
+                  {[...faceLayers].reverse().map(layer=>(
                     <div key={layer.id} className={'cover-layer-item'+(selectedLayerId===layer.id?' selected':'')}>
                       <button type="button" className="cover-layer-pick" onClick={()=>setSelectedLayerId(layer.id)}>
                         <span className="cover-layer-badge">{layer.type==='image'?<ImageIcon size={14}/>:<Type size={14}/>}</span>
@@ -1856,6 +2358,11 @@ export default function App(){
                   <label className="cover-slider"><span>Ancho <strong>{Math.round(selectedLayer.w)}%</strong></span><input type="range" min="5" max="160" value={selectedLayer.w} onChange={e=>updateLayer(selectedLayer.id,{w:Number(e.target.value)})}/></label>
                   <label className="cover-slider"><span>Opacidad <strong>{Math.round(selectedLayer.opacity*100)}%</strong></span><input type="range" min="0.05" max="1" step="0.05" value={selectedLayer.opacity} onChange={e=>updateLayer(selectedLayer.id,{opacity:Number(e.target.value)})}/></label>
                   <label className="cover-slider"><span>Bordes redondeados <strong>{Math.round(selectedLayer.radius)}</strong></span><input type="range" min="0" max="60" value={selectedLayer.radius} onChange={e=>updateLayer(selectedLayer.id,{radius:Number(e.target.value)})}/></label>
+                  <div className="cover-mini-label">VOLTEAR</div>
+                  <div className="cover-align-row">
+                    <button type="button" aria-label="Voltear horizontal" title="Voltear horizontal" aria-pressed={!!selectedLayer.flipX} className={selectedLayer.flipX?'on':''} onClick={()=>updateLayer(selectedLayer.id,{flipX:!selectedLayer.flipX})}><FlipHorizontal size={14}/></button>
+                    <button type="button" aria-label="Voltear vertical" title="Voltear vertical" aria-pressed={!!selectedLayer.flipY} className={selectedLayer.flipY?'on':''} onClick={()=>updateLayer(selectedLayer.id,{flipY:!selectedLayer.flipY})}><FlipVertical size={14}/></button>
+                  </div>
                 </>:<>
                   <label className="field-label">TEXTO
                     <textarea className="cover-text-input" rows={2} value={selectedLayer.text} onChange={e=>updateLayer(selectedLayer.id,{text:e.target.value})}/>
@@ -1894,7 +2401,7 @@ export default function App(){
                   <label className="cover-slider"><span>Posición Y <strong>{Math.round(selectedLayer.y)}%</strong></span><input type="range" min="0" max="100" step="0.5" value={selectedLayer.y} onChange={e=>updateLayer(selectedLayer.id,{y:Number(e.target.value)})}/></label>
                 </div>
               </div>}
-              <p className="tool-hint">Arrastra las capas sobre la portada para moverlas; usa los tiradores de las esquinas para cambiar su tamaño y el círculo superior para rotarlas.</p>
+              <p className="tool-hint">{project.kind==='single'?'Arrastra las capas sobre la cara para moverlas; usa los tiradores de las esquinas para cambiar su tamaño y el círculo superior para rotarlas.':'Arrastra las capas sobre la portada para moverlas; usa los tiradores de las esquinas para cambiar su tamaño y el círculo superior para rotarlas.'}</p>
             </div>}
 
             {tool==='color'&&isCover&&<div className="setting-block">
@@ -1951,6 +2458,35 @@ export default function App(){
               <p className="tool-hint">Incluye los feriados fijos del Perú; las fechas se actualizan automáticamente al cambiar el año.</p>
             </div>}
 
+            {tool==='accent'&&project.kind==='single'&&<div className="setting-block">
+              <div className="section-label"><Palette size={13}/> PALETA GLOBAL DE ACENTO</div>
+              <AccentPalettePicker value={project.accentPalette} current={project.designs.map(x=>x.accent)} onSelect={applyAccentPalette}/>
+              <p className="tool-hint">La paleta se aplica a los 12 meses de la hoja: títulos, domingos y feriados.</p>
+              <div className="section-label cover-color-sub"><ImagePlus size={13}/> IMAGEN DE FONDO DE LA HOJA</div>
+              <label className="upload-box">
+                <input type="file" accept="image/*" onChange={e=>{void uploadSheetBackground(e.target.files?.[0]);e.target.value=''}}/>
+                <Upload size={16}/><span>{project.sheetImage?'Cambiar imagen de fondo':'Subir imagen de fondo'}</span>
+              </label>
+              {project.sheetImage&&<button type="button" className="cover-bg-remove" onClick={()=>{void removeSheetBackground()}}><Trash2 size={14}/> Quitar imagen de fondo</button>}
+              <label className="field-label">OPACIDAD DE LA IMAGEN
+                <div className="range-row">
+                  <input aria-label="Opacidad de la imagen de fondo" type="range" min={10} max={100} step={5} value={clampNum(project.sheetImageOpacity,100,10,100)} onChange={e=>setProject(p=>p?{...p,sheetImageOpacity:Number(e.target.value)}:p)}/>
+                  <span>{clampNum(project.sheetImageOpacity,100,10,100)}%</span>
+                </div>
+              </label>
+              <p className="tool-hint">Cubre toda la hoja A4 por detrás de las tarjetas de mes. Baja la opacidad para que los meses sigan legibles.</p>
+              <div className="section-label cover-color-sub"><Palette size={13}/> COLOR DE FONDO DE LA HOJA</div>
+              <div className="color-row panel-color-row">
+                <label>Elige un color</label>
+                <div className="color-picks">
+                  {BACKGROUND_COLOR_OPTIONS.map(c=><button key={c} type="button" aria-label={`Fondo ${c} para la hoja`} className={sharedColor===c?'selected':''} style={{background:c}} onClick={()=>applyColorToAll(c)}/>)}
+                </div>
+              </div>
+              <label className="field-label">COLOR PERSONALIZADO
+                <div className="accent-input"><input aria-label="Color de fondo de la hoja" type="color" value={sharedColor||DEFAULT_MONTH_COLOR} onChange={e=>applyColorToAll(e.target.value)}/><span>{sharedColor?sharedColor.toUpperCase():'VARIOS'}</span></div>
+              </label>
+            </div>}
+
             {tool==='accent'&&!isCover&&<div className="setting-block">
               <div className="section-label"><Palette size={13}/> PALETA GLOBAL DE ACENTO</div>
               <AccentPalettePicker value={project.accentPalette} current={project.designs.map(x=>x.accent)} onSelect={applyAccentPalette}/>
@@ -1968,14 +2504,18 @@ export default function App(){
           <div className="editor-column">
             <div className="canvas-card">
               <div className="canvas-head">
-                <div><div className="eyebrow">{isCover?'EDITANDO PORTADA':`EDITANDO MES ${String(active+1).padStart(2,'0')} DE 12`}</div><h2>{isCover?'Portada':MONTHS[active]} <span>{project.year}</span></h2></div>
-                <div className="month-arrows">
+                <div><div className="eyebrow">{project.kind==='single'?'CALENDARIO DE 1 HOJA':isCover?'EDITANDO PORTADA':`EDITANDO MES ${String(active+1).padStart(2,'0')} DE 12`}</div><h2>{project.kind==='single'?'Hoja única':isCover?'Portada':MONTHS[active]} <span>{project.year}</span></h2></div>
+                {project.kind!=='single'&&<div className="month-arrows">
                   <button type="button" aria-label="Mes anterior" onClick={()=>go(-1)}><ChevronLeft size={17}/></button>
                   <button type="button" aria-label="Mes siguiente" onClick={()=>go(1)}><ChevronRight size={17}/></button>
-                </div>
+                </div>}
+                {project.kind==='single'&&<div className="face-switch" role="tablist" aria-label="Cara de la hoja">
+                  <button type="button" role="tab" aria-selected={sheetFace==='top'} className={sheetFace==='top'?'on':''} onClick={()=>setSheetFace('top')}>Cara superior</button>
+                  <button type="button" role="tab" aria-selected={sheetFace==='bottom'} className={sheetFace==='bottom'?'on':''} onClick={()=>setSheetFace('bottom')}>Cara inferior</button>
+                </div>}
               </div>
 
-              <div className="month-strip" role="tablist" aria-label="Portada y meses del calendario">
+              {project.kind!=='single'&&<div className="month-strip" role="tablist" aria-label="Portada y meses del calendario">
                 <button type="button" role="tab" aria-selected={isCover} aria-label={`Portada ${project.year}`} className={'month-chip month-chip-cover'+(isCover?' active':'')} onClick={()=>selectActive(-1)}>
                   <span className="month-chip-num">00</span>
                   <span className="month-chip-name">Portada</span>
@@ -1988,14 +2528,16 @@ export default function App(){
                     <i style={{background:project.designs[i].accent}}/>
                   </button>
                 ))}
-              </div>
+              </div>}
 
               <div className="preview-stage">
-                <div className="preview-card" style={{width:`${Math.round(previewWidth*zoom)}px`,aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}>
-                  {isCover
-                    ?<Cover project={project} cover={project.cover} selectedLayerId={selectedLayerId} onSelectLayer={setSelectedLayerId} onMoveLayer={(id,patch)=>updateLayer(id,patch)}/>
-                    :<Calendar project={project} month={active} design={d}/>}
-                </div>
+                {project.kind==='single'
+                  ?<div className="preview-card" style={{width:`${Math.round(Math.min(560,520*sheetFaceAspect)*zoom)}px`,aspectRatio:`${sheetFaceAspect}`}}><SingleSheet project={project} face={sheetFace} selectedLayerId={selectedLayerId} onSelectLayer={setSelectedLayerId} onMoveLayer={(id,patch)=>updateLayer(id,patch)}/></div>
+                  :<div className="preview-card" style={{width:`${Math.round(previewWidth*zoom)}px`,aspectRatio:`${Math.max(1,project.width)} / ${Math.max(1,project.height)}`}}>
+                    {isCover
+                      ?<Cover project={project} cover={project.cover} selectedLayerId={selectedLayerId} onSelectLayer={setSelectedLayerId} onMoveLayer={(id,patch)=>updateLayer(id,patch)}/>
+                      :<Calendar project={project} month={active} design={d}/>}
+                  </div>}
                 <div className="zoom-control">
                   <button type="button" aria-label="Alejar vista" onClick={()=>setZoom(z=>Math.max(.7,Math.round((z-.1)*10)/10))}><ZoomOut size={14}/></button>
                   <span>{Math.round(zoom*100)}%</span>
@@ -2005,10 +2547,10 @@ export default function App(){
 
               <div className="canvas-foot">
                 <div className="canvas-meta">
-                  <span><Ruler size={13}/> {project.width} × {project.height} mm</span>
-                  <span><FileText size={13}/> A4 {project.orientation==='portrait'?'vertical':'horizontal'}</span>
+                  <span><Ruler size={13}/> {project.kind==='single'?210:project.width} × {project.kind==='single'?297:project.height} mm</span>
+                  <span><FileText size={13}/> A4 {project.kind==='single'||project.orientation==='portrait'?'vertical':'horizontal'}</span>
                 </div>
-                <button type="button" className="subtle" onClick={isCover?resetCover:resetMonth}><RotateCcw size={14}/> {isCover?'Restablecer portada':'Restablecer este mes'}</button>
+                <button type="button" className="subtle" onClick={project.kind==='single'?resetSheet:isCover?resetCover:resetMonth}><RotateCcw size={14}/> {project.kind==='single'?'Restablecer hoja':isCover?'Restablecer portada':'Restablecer este mes'}</button>
               </div>
             </div>
           </div>
@@ -2017,14 +2559,14 @@ export default function App(){
         <section className="all-pages">
           <div className="all-pages-head">
             <div><div className="eyebrow">VISTA DE IMPRESIÓN</div><h2>Todas las hojas</h2><p>Revisa cómo quedará el calendario completo al imprimir.</p></div>
-            <span>{totalPages} hojas A4</span>
+            <span>{totalPages} {totalPages===1?'hoja A4':'hojas A4'}</span>
           </div>
           <div className="page-gallery">
             {pages.capacity>0&&Array.from({length:totalPages},(_,pageIndex)=>(
               <article className="page-card" key={pageIndex} role="button" tabIndex={0} aria-label={`Abrir vista completa de hoja ${pageIndex+1}`} onClick={()=>setSelectedPage(pageIndex)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelectedPage(pageIndex)}}}>
                 <div className="page-card-top"><strong>Hoja {String(pageIndex+1).padStart(2,'0')}</strong><span>{project.orientation==='portrait'?'Vertical':'Horizontal'} · A4</span></div>
                 {printPageSvg(pageIndex)}
-                <div className="page-months">{Array.from({length:Math.min(pages.capacity,TOTAL_ITEMS-pageIndex*pages.capacity)},(_,i)=>{const index=pageIndex*pages.capacity+i;return <span key={i}>{index===0?'Portada':MONTHS[index-1]}</span>})}</div>
+                <div className="page-months">{Array.from({length:Math.min(pages.capacity,TOTAL_ITEMS-pageIndex*pages.capacity)},(_,i)=>{const index=pageIndex*pages.capacity+i;return <span key={i}>{project.kind==='single'?'Hoja única':index===0?'Portada':MONTHS[index-1]}</span>})}</div>
               </article>
             ))}
           </div>
