@@ -1460,7 +1460,7 @@ footer i {
   padding:10px 0 12px
 }
 .editor-popover-font {
-  width:348px;
+  width:364px;
   padding:16px;
   max-height:calc(100vh - 110px);
   overflow-y:auto;
@@ -1489,8 +1489,8 @@ footer i {
   display:flex;
   align-items:center;
   justify-content:space-between;
-  gap:8px;
-  margin-bottom:8px
+  gap:10px;
+  margin-bottom:10px
 }
 .typo-group-head > div {
   display:flex;
@@ -1509,16 +1509,18 @@ footer i {
 }
 .typo-group-preview {
   flex-shrink:0;
-  width:38px;
-  height:32px;
+  width:66px;
+  height:50px;
   display:grid;
   place-items:center;
   border:1px solid #e0e8df;
-  border-radius:8px;
+  border-radius:9px;
   background:#fff;
   color:#356d55;
-  font-size:19px;
-  line-height:1
+  font-size:30px;
+  line-height:1;
+  white-space:nowrap;
+  overflow:hidden
 }
 .typo-select-field {
   display:block
@@ -1530,9 +1532,19 @@ footer i {
   color:#8c9690;
   margin-bottom:4px
 }
-.typo-font-select {
-  height:34px;
-  font-size:12px
+.cover-font-select.typo-font-select {
+  height:44px;
+  padding:0 34px 0 12px;
+  font-size:17px;
+  font-weight:600;
+  letter-spacing:.1px
+}
+.typo-font-select option {
+  font-size:15px;
+  font-weight:500
+}
+.cover-select-wrap .typo-font-select + svg {
+  right:11px
 }
 .typo-controls {
   display:grid;
@@ -1591,6 +1603,69 @@ footer i {
 .typo-weight-row button.on {
   border-color:#a7c2ac;
   background:#f0f6ef;
+  color:#356d55
+}
+.typo-style-field {
+  margin-top:10px
+}
+.typo-case-row {
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:4px
+}
+.typo-case-row button,
+.typo-toggle-row button {
+  border:1px solid #e6e9e3;
+  border-radius:6px;
+  background:#fff;
+  color:#74817a;
+  cursor:pointer;
+  transition:border-color .15s,background .15s,color .15s
+}
+.typo-case-row button {
+  min-width:0;
+  height:27px;
+  padding:0 2px;
+  font:600 8.5px 'DM Sans';
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis
+}
+.typo-toggle-row {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:4px;
+  margin-top:4px
+}
+.typo-toggle-row button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  height:28px;
+  padding:0 6px;
+  font:600 10px 'DM Sans'
+}
+.typo-toggle-row button em,
+.typo-toggle-row button u {
+  font-family:Georgia, serif;
+  font-size:11px;
+  font-weight:700;
+  color:#4a6b59
+}
+.typo-case-row button:hover,
+.typo-toggle-row button:hover {
+  border-color:#b8cdbb;
+  background:#f8fbf7
+}
+.typo-case-row button.on,
+.typo-toggle-row button.on {
+  border-color:#a7c2ac;
+  background:#f0f6ef;
+  color:#356d55
+}
+.typo-toggle-row button.on em,
+.typo-toggle-row button.on u {
   color:#356d55
 }
 .typo-footer {

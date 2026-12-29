@@ -10,7 +10,16 @@ type CoverLayer={
   text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
 type CoverDesign={background:string; image:string|null; layers:CoverLayer[]};
-type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;perforation:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'|'illustrated'; font:string; titleFont:string; contentFont:string; titleScale:number; contentScale:number; titleWeight:number; contentWeight:number; titleSpacing:number; contentSpacing:number; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
+type TextCase='original'|'uppercase'|'lowercase'|'capitalize';
+const TEXT_CASE_OPTIONS:readonly [TextCase,string][]=[['original','Original'],['uppercase','MAYÚSCULAS'],['lowercase','minúsculas'],['capitalize','Capitalizar']];
+function applyTextCase(text:string|number,mode:TextCase){
+  const value=String(text);
+  if(mode==='uppercase')return value.toLocaleUpperCase('es');
+  if(mode==='lowercase')return value.toLocaleLowerCase('es');
+  if(mode==='capitalize')return value.toLocaleLowerCase('es').replace(/(^|[\s\-–—/(])([^\s\-–—/(])/g,(_m:string,pre:string,ch:string)=>pre+ch.toLocaleUpperCase('es'));
+  return value;
+}
+type Project={year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;perforation:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'|'illustrated'; font:string; titleFont:string; contentFont:string; titleScale:number; contentScale:number; titleWeight:number; contentWeight:number; titleSpacing:number; contentSpacing:number; titleCase:TextCase; contentCase:TextCase; titleItalic:boolean; contentItalic:boolean; titleUnderline:boolean; contentUnderline:boolean; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
 const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
@@ -55,7 +64,7 @@ const freshLayer=(type:'image'|'text'):CoverLayer=>({
   type,x:50,y:50,src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
   text:type==='text'?'Título':'',font:'default',size:32,color:'#2b3e33',weight:700,align:'center',rotation:0,
 });
-const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,perforation:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',titleFont:'default',contentFont:'default',titleScale:100,contentScale:100,titleWeight:0,contentWeight:0,titleSpacing:0,contentSpacing:0,accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:DEFAULT_MONTH_COLOR,image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
+const fresh=(year=new Date().getFullYear()):Project=>({year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,perforation:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',titleFont:'default',contentFont:'default',titleScale:100,contentScale:100,titleWeight:0,contentWeight:0,titleSpacing:0,contentSpacing:0,titleCase:'original',contentCase:'original',titleItalic:false,contentItalic:false,titleUnderline:false,contentUnderline:false,accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:DEFAULT_MONTH_COLOR,image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover()});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function clampNum(value:unknown,fallback:number,min:number,max:number){
   const n=Number(value);
@@ -141,6 +150,12 @@ function parseProject(raw:string|null,year:number):Project{
         contentWeight:[0,400,500,600,700,800].includes(Number(v.contentWeight))?Number(v.contentWeight):base.contentWeight,
         titleSpacing:clampNum(v.titleSpacing,base.titleSpacing,-0.05,0.2),
         contentSpacing:clampNum(v.contentSpacing,base.contentSpacing,-0.05,0.15),
+        titleCase:['original','uppercase','lowercase','capitalize'].includes(v.titleCase)?v.titleCase:'original',
+        contentCase:['original','uppercase','lowercase','capitalize'].includes(v.contentCase)?v.contentCase:'original',
+        titleItalic:v.titleItalic===true,
+        contentItalic:v.contentItalic===true,
+        titleUnderline:v.titleUnderline===true,
+        contentUnderline:v.contentUnderline===true,
         accentPalette:typeof v.accentPalette==='string'&&ACCENT_PALETTE_IDS.includes(v.accentPalette)?v.accentPalette:'manual',
         year,
         cover:normalizeCover(v.cover),
@@ -523,12 +538,29 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
   // El espaciado base de cada diseño está en unidades del SVG; el control global suma em adicionales.
   const tTrack=(size:number,base=0)=>base*titleScale+titleSpacing*size;
   const cTrack=(size:number,base=0)=>base*contentScale+contentSpacing*size;
+  const titleCaseMode:TextCase=project.titleCase||'original';
+  const contentCaseMode:TextCase=project.contentCase||'original';
+  const tCase=(text:string|number)=>applyTextCase(text,titleCaseMode);
+  const cCase=(text:string|number)=>applyTextCase(text,contentCaseMode);
+  const tStyle:{fontStyle?:'italic';textDecoration?:'underline'}={fontStyle:project.titleItalic?'italic':undefined,textDecoration:project.titleUnderline?'underline':undefined};
+  const cStyle:{fontStyle?:'italic';textDecoration?:'underline'}={fontStyle:project.contentItalic?'italic':undefined,textDecoration:project.contentUnderline?'underline':undefined};
   const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
   // Padding (en mm) aplicado solo al área del calendario debajo de la fotografía; la foto y la portada no se modifican.
   const lowerTop=photoH,lowerH=Math.max(1,viewHeight-photoH);
   const padUnits=Math.max(0,Math.min(Number(project.calendarPadding)||0,20))*(400/Math.max(1,project.width));
-  const lowerScale=Math.max(.15,Math.min(1,(400-padUnits*2)/400,(lowerH-padUnits*2)/lowerH));
-  const lowerTransform=lowerScale<1?`translate(${200*(1-lowerScale)} ${(lowerTop+lowerH/2)*(1-lowerScale)}) scale(${lowerScale})`:undefined;
+  // El padding se calcula sobre la caja visible del contenido de cada diseño, no sobre el lienzo completo:
+  // así el espacio libre queda igual en los cuatro lados (arriba, abajo, izquierda y derecha).
+  const lowerPaddingTransform=(x0:number,x1:number,y0:number,y1:number)=>{
+    const contentW=Math.max(1,x1-x0),contentH=Math.max(1,y1-y0);
+    // Margen base equilibrado para conservar el tamaño original del diseño cuando el padding es 0.
+    const baseMargin=((400-contentW)/2+(lowerH-contentH)/2)/2;
+    const margin=Math.min(baseMargin+padUnits,Math.max(0,Math.min(200,lowerH/2)-.5));
+    const scaleX=Math.max(.15,(400-margin*2)/contentW);
+    const scaleY=Math.max(.15,(lowerH-margin*2)/contentH);
+    const tx=margin-x0*scaleX,ty=lowerTop+margin-y0*scaleY;
+    if(Math.abs(scaleX-1)<1e-4&&Math.abs(scaleY-1)<1e-4&&Math.abs(tx)<1e-3&&Math.abs(ty)<1e-3)return undefined;
+    return `translate(${tx} ${ty}) scale(${scaleX} ${scaleY})`;
+  };
   // Padding global del contenedor (en mm): amplía el viewBox en los cuatro lados para que
   // la fotografía y el calendario queden dentro de un margen uniforme sobre la hoja.
   const round3=(n:number)=>Math.round(n*1000)/1000;
@@ -553,13 +585,13 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
       <svg className={'calendar-svg'+(small?' small':'')} viewBox={vb} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
         <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={design.color}/>
         {photo}
-        <g transform={lowerTransform}>
-        <text x="18" y={gridTop} fontFamily={fontHeading} fontWeight={tWeight(700)} fontSize={tSize(17.5*f)} fill={accent} letterSpacing={tTrack(tSize(17.5*f))}>{project.year}</text>
-        <text x="18" y={photoH+lower*.284} fontFamily={fontHeading} fontWeight={tWeight(300)} fontSize={tSize(47*f)} fill={accent} letterSpacing={tTrack(tSize(47*f),-1.6)}>{SHORT_MONTHS[month]}</text>
+        <g transform={lowerPaddingTransform(10, 379.2, gridTop-14*f, gridBottom)}>
+        <text x="18" y={gridTop} fontFamily={fontHeading} fontWeight={tWeight(700)} fontSize={tSize(17.5*f)} fill={accent} letterSpacing={tTrack(tSize(17.5*f))} {...tStyle}>{tCase(project.year)}</text>
+        <text x="18" y={photoH+lower*.284} fontFamily={fontHeading} fontWeight={tWeight(300)} fontSize={tSize(47*f)} fill={accent} letterSpacing={tTrack(tSize(47*f),-1.6)} {...tStyle}>{tCase(SHORT_MONTHS[month])}</text>
         <line x1="10" x2="117.6" y1={photoH+lower*.342} y2={photoH+lower*.342} stroke={accent} strokeWidth="0.9"/>
         <rect x={notesLeft} y={notesTop} width={notesRight-notesLeft} height={gridBottom-notesTop} fill="none" stroke="#d6d6d1" strokeWidth="0.55"/>
-        <text x={notesLeft+5.6} y={notesTop+lower*.048} fontFamily={fontBody} fontWeight={cWeight(400)} fontSize={cSize(8.8*f)} fill="#5b5b5b" letterSpacing={cTrack(cSize(8.8*f))}>{design.notes||'Nota:'}</text>
-        {WEEKDAYS.map((day,i)=><text key={day} x={gridLeft+(i+.5)*colW} y={gridTop-7*f} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(400)} fontSize={cSize(9.6*f)} fill="#333" letterSpacing={cTrack(cSize(9.6*f))}>{day}</text>)}
+        <text x={notesLeft+5.6} y={notesTop+lower*.048} fontFamily={fontBody} fontWeight={cWeight(400)} fontSize={cSize(8.8*f)} fill="#5b5b5b" letterSpacing={cTrack(cSize(8.8*f))} {...cStyle}>{cCase(design.notes||'Nota:')}</text>
+        {WEEKDAYS.map((day,i)=><text key={day} x={gridLeft+(i+.5)*colW} y={gridTop-7*f} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(400)} fontSize={cSize(9.6*f)} fill="#333" letterSpacing={cTrack(cSize(9.6*f))} {...cStyle}>{cCase(day)}</text>)}
         {cells.map((day,i)=>{
           if(day===null)return null;
           const col=i%7,row=Math.floor(i/7),x=gridLeft+col*colW,y=gridTop+row*(rowH+rowGap);
@@ -568,8 +600,8 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
             <rect x={x} y={y} width={colW} height={rowH} fill={isHoliday?HOLIDAY_CELL_FILL:sunday?'#ededeb':'#ffffff'} fillOpacity={isHoliday?HOLIDAY_CELL_OPACITY:sunday?1:.72} stroke="#d7d7d3" strokeWidth="0.5"/>
-            <text x={x+colW/2} y={y+rowH*.385} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(sunday||isHoliday?'500':'400')} fontSize={cSize(9.8*f)} fill={sunday||isHoliday?accent:'#333'} letterSpacing={cTrack(cSize(9.8*f))}>{day}</text>
-            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={y+rowH*.64+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(600)} fontSize={hFont} fill="#7d7a74" letterSpacing={cTrack(hFont)}>{line}</text>)}
+            <text x={x+colW/2} y={y+rowH*.385} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(sunday||isHoliday?'500':'400')} fontSize={cSize(9.8*f)} fill={sunday||isHoliday?accent:'#333'} letterSpacing={cTrack(cSize(9.8*f))} {...cStyle}>{cCase(day)}</text>
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={y+rowH*.64+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(600)} fontSize={hFont} fill="#7d7a74" letterSpacing={cTrack(hFont)} {...cStyle}>{cCase(line)}</text>)}
           </g>;
         })}
         </g>
@@ -589,7 +621,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const tileH=Math.min(86*f,Math.max(52*f,mainH-72*f)),tileY=mainBottom-tileH;
     const cx=leftX+leftW/2;
     const monthSize=tSize((MONTHS[month].length>8?12.2:14.5)*f);
-    const label=design.notes||'Notas:';
+    const label=cCase(design.notes||'Notas:');
     const chipFont=cSize(7.6*f),chipH=Math.max(14*f,chipFont*1.75),chipW=Math.min(180*f,Math.max(34*f,label.length*chipFont*.62+14*f)),chipX=leftX+10,chipY=notesTop+6*f;
     const r=6*f;
     const headerPath=`M ${rightX} ${mainTop+headH} V ${mainTop+r} Q ${rightX} ${mainTop} ${rightX+r} ${mainTop} H ${rightX+rightW-r} Q ${rightX+rightW} ${mainTop} ${rightX+rightW} ${mainTop+r} V ${mainTop+headH} Z`;
@@ -599,11 +631,11 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={design.color}/>
         {photo}
         <rect x="0" y="0" width="400" height={photoH} fill={tint} opacity={design.image?0.12:0.55}/>
-        <g transform={lowerTransform}>
-        <text x={cx} y={mainTop+17*f} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} fontSize={tSize(20*f)} fill={accent} letterSpacing={tTrack(tSize(20*f))}>{project.year}</text>
+        <g transform={lowerPaddingTransform(10, 390, mainTop, viewHeight-10)}>
+        <text x={cx} y={mainTop+17*f} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} fontSize={tSize(20*f)} fill={accent} letterSpacing={tTrack(tSize(20*f))} {...tStyle}>{tCase(project.year)}</text>
         <line x1={leftX+5} x2={leftX+leftW-5} y1={mainTop+26*f} y2={mainTop+26*f} stroke={accent} strokeWidth={1.5*f} strokeLinecap="round"/>
         <rect x={leftX} y={badgeY} width={leftW} height={badgeH} rx={7*f} fill={accent}/>
-        <text x={cx} y={badgeY+badgeH*.68} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(700)} fontSize={monthSize} fill="#fff" letterSpacing={tTrack(monthSize)}>{MONTHS[month]}</text>
+        <text x={cx} y={badgeY+badgeH*.68} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(700)} fontSize={monthSize} fill="#fff" letterSpacing={tTrack(monthSize)} {...tStyle}>{tCase(MONTHS[month])}</text>
         <rect x={leftX} y={tileY} width={leftW} height={tileH} rx={8*f} fill={tint}/>
         <g opacity="0.62">
           <rect x={iconX} y={iconY} width={iconW} height={iconH} rx={4*f} fill="none" stroke={accent} strokeWidth={1.8*f}/>
@@ -615,7 +647,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         <rect x={rightX} y={mainTop} width={rightW} height={mainH} rx={r} fill="#fff" fillOpacity="0.92" stroke="#e3e1db" strokeWidth={0.7}/>
         {Array.from({length:rows},(_,row)=><rect key={row} x={rightX} y={mainTop+headH+row*rowH} width={colW} height={rowH} fill={softTint}/>)}
         <path d={headerPath} fill={tint}/>
-        {WEEKDAYS.map((day,i)=><text key={day} x={rightX+(i+.5)*colW} y={mainTop+headH*.68} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(700)} fontSize={cSize(8.4*f)} fill={i===0?accent:'#45413e'} letterSpacing={cTrack(cSize(8.4*f))}>{day}</text>)}
+        {WEEKDAYS.map((day,i)=><text key={day} x={rightX+(i+.5)*colW} y={mainTop+headH*.68} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(700)} fontSize={cSize(8.4*f)} fill={i===0?accent:'#45413e'} letterSpacing={cTrack(cSize(8.4*f))} {...cStyle}>{cCase(day)}</text>)}
         {Array.from({length:rows-1},(_,i)=><line key={`h${i}`} x1={rightX} x2={rightX+rightW} y1={mainTop+headH+(i+1)*rowH} y2={mainTop+headH+(i+1)*rowH} stroke="#e8e6e1" strokeWidth={0.6}/>)}
         {Array.from({length:6},(_,i)=><line key={`v${i}`} x1={rightX+(i+1)*colW} x2={rightX+(i+1)*colW} y1={mainTop+headH} y2={mainBottom} stroke="#e8e6e1" strokeWidth={0.6}/>)}
         <line x1={rightX} x2={rightX+rightW} y1={mainTop+headH} y2={mainTop+headH} stroke="#e0ddd6" strokeWidth={0.6}/>
@@ -630,13 +662,13 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
             {holiday&&<rect x={rightX+col*colW} y={rowTop} width={colW} height={rowH} fill={HOLIDAY_CELL_FILL} fillOpacity={HOLIDAY_CELL_OPACITY}/>}
-            <text x={x} y={rowTop+rowH*.65} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(col===0||isHoliday?'700':'600')} fontSize={cSize(9.4*f)} fill={col===0||isHoliday?accent:'#3d3a38'} letterSpacing={cTrack(cSize(9.4*f))}>{day}</text>
-            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x} y={hFirst+li*hFont*1.08} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(600)} fontSize={hFont} fill="#7d7a74" letterSpacing={cTrack(hFont)}>{line}</text>)}
+            <text x={x} y={rowTop+rowH*.65} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(col===0||isHoliday?'700':'600')} fontSize={cSize(9.4*f)} fill={col===0||isHoliday?accent:'#3d3a38'} letterSpacing={cTrack(cSize(9.4*f))} {...cStyle}>{cCase(day)}</text>
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x} y={hFirst+li*hFont*1.08} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(600)} fontSize={hFont} fill="#7d7a74" letterSpacing={cTrack(hFont)} {...cStyle}>{cCase(line)}</text>)}
           </g>;
         })}
         <rect x={leftX} y={notesTop} width="380" height={notesH} rx={8*f} fill="#fff" fillOpacity="0.92" stroke="#dcdad4" strokeWidth={0.7}/>
         <rect x={chipX} y={chipY} width={chipW} height={chipH} rx={4*f} fill={tint}/>
-        <text x={chipX+chipW/2} y={chipY+chipH*.72} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(700)} fontSize={chipFont} fill="#3d3a38" letterSpacing={cTrack(chipFont)}>{label}</text>
+        <text x={chipX+chipW/2} y={chipY+chipH*.72} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(700)} fontSize={chipFont} fill="#3d3a38" letterSpacing={cTrack(chipFont)} {...cStyle}>{label}</text>
         <line x1={chipX+chipW+6*f} x2={leftX+370} y1={notesTop+13*f} y2={notesTop+13*f} stroke="#cfcdc8" strokeWidth={0.5}/>
         <line x1={leftX+10} x2={leftX+370} y1={notesTop+25*f} y2={notesTop+25*f} stroke="#cfcdc8" strokeWidth={0.5}/>
         <line x1={leftX+10} x2={leftX+370} y1={notesTop+37*f} y2={notesTop+37*f} stroke="#cfcdc8" strokeWidth={0.5}/>
@@ -659,11 +691,11 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
       <svg className={'calendar-svg'+(small?' small':'')} viewBox={vb} preserveAspectRatio="none" role="img" aria-label={`${MONTHS[month]} ${project.year}`}>
         <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={design.color}/>
         {photo}
-        <g transform={lowerTransform}>
+        <g transform={lowerPaddingTransform(14, 386, photoH+lower*.0545, gridBottom)}>
         <rect x={bannerX} y={bannerMid-bannerH/2} width={bannerW} height={bannerH} rx={bannerH/2} fill={bannerBg}/>
-        <text x="200" y={bannerMid+6.6*f*titleScale} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} letterSpacing={tTrack(tSize(19*f))}>
-          <tspan fontSize={tSize(19*f)} fill={accent}>{MONTHS[month].toUpperCase()}</tspan>
-          <tspan fontSize={tSize(14*f)} fill={yearInk} dx={7*f}>{project.year}</tspan>
+        <text x="200" y={bannerMid+6.6*f*titleScale} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} letterSpacing={tTrack(tSize(19*f))} {...tStyle}>
+          <tspan fontSize={tSize(19*f)} fill={accent}>{tCase(MONTHS[month].toUpperCase())}</tspan>
+          <tspan fontSize={tSize(14*f)} fill={yearInk} dx={7*f}>{tCase(project.year)}</tspan>
         </text>
         {/* Fondo blanco del cuerpo de la tabla con las esquinas inferiores redondeadas. */}
         <path d={`M ${gridLeft} ${gridTop+headH} H ${gridRight} V ${gridBottom-corner} Q ${gridRight} ${gridBottom} ${gridRight-corner} ${gridBottom} H ${gridLeft+corner} Q ${gridLeft} ${gridBottom} ${gridLeft} ${gridBottom-corner} Z`} fill="#ffffff"/>
@@ -672,7 +704,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         {Array.from({length:6},(_,i)=><line key={`v${i}`} x1={gridLeft+(i+1)*colW} x2={gridLeft+(i+1)*colW} y1={gridTop} y2={gridBottom} stroke={gridLine} strokeWidth={0.6*f}/>)}
         {Array.from({length:rows-1},(_,i)=><line key={`h${i}`} x1={gridLeft} x2={gridRight} y1={gridTop+headH+(i+1)*rowH} y2={gridTop+headH+(i+1)*rowH} stroke={gridLine} strokeWidth={0.6*f}/>)}
         <line x1={gridLeft} x2={gridRight} y1={gridTop+headH} y2={gridTop+headH} stroke={gridLine} strokeWidth={0.6*f}/>
-        {WEEKDAYS.map((day,i)=><text key={day} x={gridLeft+(i+.5)*colW} y={gridTop+headH*.72} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(700)} fontSize={cSize(9.3*f)} fill={i===0?accent:'#3d3a38'} letterSpacing={cTrack(cSize(9.3*f))}>{day.toUpperCase()}</text>)}
+        {WEEKDAYS.map((day,i)=><text key={day} x={gridLeft+(i+.5)*colW} y={gridTop+headH*.72} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(700)} fontSize={cSize(9.3*f)} fill={i===0?accent:'#3d3a38'} letterSpacing={cTrack(cSize(9.3*f))} {...cStyle}>{cCase(day.toUpperCase())}</text>)}
         {cells.map((day,i)=>{
           if(day===null)return null;
           const col=i%7,row=Math.floor(i/7),x=gridLeft+col*colW,y=gridTop+headH+row*rowH;
@@ -683,8 +715,8 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
             {holiday&&<rect x={x} y={y} width={colW} height={rowH} fill={HOLIDAY_CELL_FILL} fillOpacity={HOLIDAY_CELL_OPACITY}/>}
-            <text x={x+colW/2} y={y+rowH*.64} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(sunday||isHoliday?'700':'600')} fontSize={cSize(10.4*f)} fill={sunday||isHoliday?accent:'#3d3a38'} letterSpacing={cTrack(cSize(10.4*f))}>{day}</text>
-            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(600)} fontSize={hFont} fill="#7d7a74" letterSpacing={cTrack(hFont)}>{line}</text>)}
+            <text x={x+colW/2} y={y+rowH*.64} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(sunday||isHoliday?'700':'600')} fontSize={cSize(10.4*f)} fill={sunday||isHoliday?accent:'#3d3a38'} letterSpacing={cTrack(cSize(10.4*f))} {...cStyle}>{cCase(day)}</text>
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+colW/2} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(600)} fontSize={hFont} fill="#7d7a74" letterSpacing={cTrack(hFont)} {...cStyle}>{cCase(line)}</text>)}
           </g>;
         })}
         <rect x={gridLeft} y={gridTop} width={gridW} height={gridBottom-gridTop} rx={corner} fill="none" stroke={gridBorder} strokeWidth={1.1*f}/>
@@ -723,15 +755,15 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         {photo}
         <g opacity=".72">
           <rect x={yearPillX} y={yearPillY} width={yearPillW} height={yearPillH} rx={yearPillH/2} fill="#ffffff" fillOpacity=".82"/>
-          <text x={yearPillX+yearPillW/2} y={yearPillY+yearPillH*.5+yearFontSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} fontSize={yearFontSize} fill="#101820" letterSpacing={tTrack(yearFontSize)}>{project.year}</text>
+          <text x={yearPillX+yearPillW/2} y={yearPillY+yearPillH*.5+yearFontSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} fontSize={yearFontSize} fill="#101820" letterSpacing={tTrack(yearFontSize)} {...tStyle}>{tCase(project.year)}</text>
         </g>
-        <g transform={lowerTransform}>
+        <g transform={lowerPaddingTransform(tableX, tableX+tableW, photoH, tableY+tableH)}>
         <rect x={tableX} y={photoH} width={tableW} height={bandH} rx="10" fill={bandColor}/>
-        <text x="200" y={photoH+bandH*.5+monthSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} fontSize={monthSize} fill="#101820" letterSpacing={tTrack(monthSize,.5)}>{MONTHS[month]}</text>
+        <text x="200" y={photoH+bandH*.5+monthSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} fontSize={monthSize} fill="#101820" letterSpacing={tTrack(monthSize,.5)} {...tStyle}>{tCase(MONTHS[month])}</text>
         <rect x={tableX} y={tableY} width={tableW} height={tableH} rx="4" fill="#ffffff" stroke={tintHex(accent,.35)} strokeWidth={Math.max(.8,f)}/>
         <rect x={tableX+1} y={tableY+1} width={tableW-2} height={Math.max(0,datesTop-tableY-1)} rx="3" fill={tintHex(accent,.16)}/>
         {Array.from({length:rows},(_,r)=>Array.from({length:7},(_,c)=><rect key={`${r}-${c}`} x={gridLeft+c*colW} y={datesTop+r*rowH} width={colW} height={rowH} fill="none" stroke={cellStroke} strokeWidth={Math.max(.45,.6*f)}/>))}
-        {weekNames.map((day,i)=><text key={i} x={gridLeft+(i+.5)*colW} y={tableY+(datesTop-tableY)*.5+weekSize*.36} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(700)} fontSize={weekSize} fill={i===6?red:ink} letterSpacing={cTrack(weekSize)}>{day}</text>)}
+        {weekNames.map((day,i)=><text key={i} x={gridLeft+(i+.5)*colW} y={tableY+(datesTop-tableY)*.5+weekSize*.36} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(700)} fontSize={weekSize} fill={i===6?red:ink} letterSpacing={cTrack(weekSize)} {...cStyle}>{cCase(day)}</text>)}
         {Array.from({length:rows*7},(_,i)=>{
           const day=i-lead+1;
           if(day<1||day>daysInMonth)return null;
@@ -739,7 +771,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           const holiday=holidayFor(day),isHoliday=!!holiday;
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
-            <text x={gridLeft+(col+.5)*colW} y={datesTop+row*rowH+rowH*.5+daySize*.36} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(sunday||isHoliday?'700':'600')} fontSize={daySize} fill={sunday||isHoliday?red:ink} letterSpacing={cTrack(daySize)}>{day}</text>
+            <text x={gridLeft+(col+.5)*colW} y={datesTop+row*rowH+rowH*.5+daySize*.36} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(sunday||isHoliday?'700':'600')} fontSize={daySize} fill={sunday||isHoliday?red:ink} letterSpacing={cTrack(daySize)} {...cStyle}>{cCase(day)}</text>
           </g>;
         })}
         </g>
@@ -777,7 +809,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const innerX=photoLeft+innerPad,innerY=photoTop+innerPad,innerW=photoW-innerPad*2,innerH=photoHFrame-innerPad*2,innerR=Math.max(3.6,frameR-innerPad*.72);
     // Año y mes comparten una sola línea para liberar altura y agrandar la tabla del calendario.
     const leftCenter=124,headY=40*sy,yearSize=25*Math.min(1.12,fs)*titleScale;
-    const monthText=MONTHS[month].toUpperCase();
+    const monthText=tCase(MONTHS[month].toUpperCase());
     const pillH=22*sy*titleScale;
     const monthBase=monthText.length>9?13:monthText.length===9?14.5:monthText.length===8?16:monthText.length===7?18:20;
     const monthSize=monthBase*Math.min(1.06,Math.max(.86,sy))*titleScale;
@@ -786,7 +818,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
     const headLineX=leftCenter-(yearW+headGap+pillW)/2;
     const yearX=headLineX+yearW/2,pillX=headLineX+yearW+headGap,pillTop=headY-pillH/2;
     const rawLabel=design.notes&&design.notes!=='Nota:'?design.notes:'Notas';
-    const label=(/[:：]$/.test(rawLabel.trim())?rawLabel.trim():`${rawLabel.trim()}:`).toUpperCase();
+    const label=cCase((/[:：]$/.test(rawLabel.trim())?rawLabel.trim():`${rawLabel.trim()}:`).toUpperCase());
     const lead=(new Date(project.year,month,1).getDay()+6)%7;
     const daysInMonth=new Date(project.year,month+1,0).getDate();
     const rows=Math.max(4,Math.min(6,Math.ceil((lead+daysInMonth)/7)));
@@ -831,9 +863,9 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         <rect x={bgX} y={bgY} width={bgW} height={bgH} fill={design.color}/>
         {/* Onda decorativa sutil en la parte superior, sobre el fondo sólido. */}
         <path d={`M ${bgX} ${bgY} H ${bgX+bgW} V ${bgY+bgH*.052} C ${bgX+bgW*.74} ${bgY+bgH*.118} ${bgX+bgW*.42} ${bgY-bgH*.012} ${bgX} ${bgY+bgH*.062} Z`} fill={primary} opacity=".07"/>
-        <text x={yearX} y={headY+yearSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} fontSize={yearSize} letterSpacing={tTrack(yearSize,-1.2)} fill={primary}>{project.year}</text>
+        <text x={yearX} y={headY+yearSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} fontSize={yearSize} letterSpacing={tTrack(yearSize,-1.2)} fill={primary} {...tStyle}>{tCase(project.year)}</text>
         <rect x={pillX} y={pillTop} width={pillW} height={pillH} rx={pillH/2} fill={`url(#${pillId})`}/>
-        <text x={pillX+pillW/2} y={headY+monthSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} fontSize={monthSize} fill="#fff" letterSpacing={tTrack(monthSize,.4)}>{monthText}</text>
+        <text x={pillX+pillW/2} y={headY+monthSize*.35} textAnchor="middle" fontFamily={fontHeading} fontWeight={tWeight(800)} fontSize={monthSize} fill="#fff" letterSpacing={tTrack(monthSize,.4)} {...tStyle}>{monthText}</text>
         {/* Marco de fotografía (sin sombra) */}
         <rect x={photoLeft} y={photoTop} width={photoW} height={photoHFrame} rx={frameR} fill="#fff"/>
         <g clipPath={`url(#${photoClipId})`}>
@@ -852,7 +884,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
             {Array.from({length:6},(_,i)=><line key={`v${i}`} x1={gridLeft+bw+(i+1)*colW} x2={gridLeft+bw+(i+1)*colW} y1={bodyTop} y2={gridBottom-bw} stroke={gridLine} strokeWidth=".9"/>)}
           </g>
         </g>
-        {weekNames.map((day,i)=><text key={day} x={gridLeft+bw+(i+.5)*colW} y={gridTop+(headH+bw)/2+weekSize*.34} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(800)} fontSize={weekSize} fill={i===6?'#ffdf4d':'#fff'} letterSpacing={cTrack(weekSize,.5)}>{day}</text>)}
+        {weekNames.map((day,i)=><text key={day} x={gridLeft+bw+(i+.5)*colW} y={gridTop+(headH+bw)/2+weekSize*.34} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(800)} fontSize={weekSize} fill={i===6?'#ffdf4d':'#fff'} letterSpacing={cTrack(weekSize,.5)} {...cStyle}>{cCase(day)}</text>)}
         {Array.from({length:rows*7},(_,i)=>{
           const day=i-lead+1;
           if(day<1||day>daysInMonth)return null;
@@ -866,8 +898,8 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           return <g key={i}>
             {holiday&&<title>{holiday.name}</title>}
             {holiday&&<rect x={gridLeft+bw+col*colW} y={bodyTop+row*rowH} width={colW} height={rowH} fill={HOLIDAY_CELL_FILL} fillOpacity={HOLIDAY_CELL_OPACITY} clipPath={`url(#${bodyClipId})`}/>}
-            <text x={cx} y={dayBase} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(hot?'800':'700')} fontSize={daySize} fill={hot?accent2:ink} letterSpacing={cTrack(daySize)}>{day}</text>
-            {holiday&&holiday.lines.map((line,li)=><text key={line} x={cx} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(600)} fontSize={hFont} fill={accent2} letterSpacing={cTrack(hFont)}>{line}</text>)}
+            <text x={cx} y={dayBase} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(hot?'800':'700')} fontSize={daySize} fill={hot?accent2:ink} letterSpacing={cTrack(daySize)} {...cStyle}>{cCase(day)}</text>
+            {holiday&&holiday.lines.map((line,li)=><text key={line} x={cx} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(600)} fontSize={hFont} fill={accent2} letterSpacing={cTrack(hFont)} {...cStyle}>{cCase(line)}</text>)}
           </g>;
         })}
         {/* Tarjeta de notas (sin sombra, con borde de acento) */}
@@ -888,7 +920,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
           <path d={`M ${-hw*.3} ${woodTip} L 0 ${pencilL} L ${hw*.3} ${woodTip} Z`} fill="#231d2b" stroke={ink} strokeWidth="1.05" strokeLinejoin="round"/>
         </g>
         <rect x={chipX} y={chipY} width={chipW} height={chipH} rx={chipH/2} fill={`url(#${chipId})`}/>
-        <text x={chipX+chipW/2} y={chipY+chipH/2+chipFontFit*.34} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(800)} fontSize={chipFontFit} fill="#fff" letterSpacing={cTrack(chipFontFit,.4)}>{label}</text>
+        <text x={chipX+chipW/2} y={chipY+chipH/2+chipFontFit*.34} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(800)} fontSize={chipFontFit} fill="#fff" letterSpacing={cTrack(chipFontFit,.4)} {...cStyle}>{label}</text>
         {[.351,.572,.776].map((ratio,i)=><line key={i} x1={lineX1} x2={lineX2} y1={notesInnerTop+notesInnerH*ratio} y2={notesInnerTop+notesInnerH*ratio} stroke={lineCol} strokeWidth="1.7" strokeLinecap="round" strokeDasharray=".1 3.8"/>)}
         <g transform={`translate(${heartX} ${heartY}) scale(${heartS})`}>
           <path d="M0 9 C-13 0 -14 -9 -8 -13 C-3 -16 0 -12 0 -8 C0 -12 3 -16 8 -13 C14 -9 13 0 0 9 Z" fill="#fff" stroke={primary} strokeWidth="2.8" strokeLinejoin="round"/>
@@ -905,14 +937,14 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
       <rect x={bgX} y={bgY} width={bgW} height={bgH} rx="10" fill={design.color}/>
       {photo}
       <rect x="0" y="0" width="400" height={photoH} fill={design.image?'#162d2d':'#dce8df'} opacity={design.image?0.18:1}/>
-      <text x="25" y={photoH*.32} fontFamily={fontHeading} fontWeight={tWeight(700)} fontSize={tSize(17)} fill="#fff" stroke="#27362c" strokeOpacity="0.25" strokeWidth="1" paintOrder="stroke" letterSpacing={tTrack(tSize(17))}>{project.year}</text>
-      <text x="25" y={photoH*.68} fontFamily={fontHeading} fontWeight={tWeight(700)} fontSize={tSize(29)} fill="#fff" stroke="#27362c" strokeOpacity="0.3" strokeWidth="1" paintOrder="stroke" letterSpacing={tTrack(tSize(29))}>{MONTHS[month]}</text>
+      <text x="25" y={photoH*.32} fontFamily={fontHeading} fontWeight={tWeight(700)} fontSize={tSize(17)} fill="#fff" stroke="#27362c" strokeOpacity="0.25" strokeWidth="1" paintOrder="stroke" letterSpacing={tTrack(tSize(17))} {...tStyle}>{tCase(project.year)}</text>
+      <text x="25" y={photoH*.68} fontFamily={fontHeading} fontWeight={tWeight(700)} fontSize={tSize(29)} fill="#fff" stroke="#27362c" strokeOpacity="0.3" strokeWidth="1" paintOrder="stroke" letterSpacing={tTrack(tSize(29))} {...tStyle}>{tCase(MONTHS[month])}</text>
       <rect x="25" y={photoH*.8} width="64" height="4" rx="2" fill={accent}/>
-      <g transform={lowerTransform}>
-      <text x="25" y={photoH+22} fontFamily={fontHeading} fontWeight={tWeight(600)} fontSize={tSize(11)} fill="#55665b" letterSpacing={tTrack(tSize(11))}>{design.notes||'Notas'}</text>
+      <g transform={lowerPaddingTransform(25, 375, photoH+12, viewHeight-14)}>
+      <text x="25" y={photoH+22} fontFamily={fontHeading} fontWeight={tWeight(600)} fontSize={tSize(11)} fill="#55665b" letterSpacing={tTrack(tSize(11))} {...tStyle}>{tCase(design.notes||'Notas')}</text>
       {[0,1,2,3].map(i=><line key={i} x1="25" x2="144" y1={linesTop+i*lineGap} y2={linesTop+i*lineGap} stroke="#d8d8d0" strokeWidth="1"/>)}
       <rect x={panelLeft} y={panelTop} width={panelW} height={panelH} rx="6" fill="#fff" opacity="0.85"/>
-      {WEEKDAYS.map((d,i)=><text key={d} x={panelLeft+(i+.5)*panelW/7} y={panelTop+15} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(700)} fontSize={cSize(8)} fill="#77857c" letterSpacing={cTrack(cSize(8))}>{d}</text>)}
+      {WEEKDAYS.map((d,i)=><text key={d} x={panelLeft+(i+.5)*panelW/7} y={panelTop+15} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(700)} fontSize={cSize(8)} fill="#77857c" letterSpacing={cTrack(cSize(8))} {...cStyle}>{cCase(d)}</text>)}
       {cells.map((d,i)=>{
         if(d===null)return null;
         const col=i%7,row=Math.floor(i/7);
@@ -924,8 +956,8 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         return <g key={i}>
           {holiday&&<title>{holiday.name}</title>}
           {holiday&&<rect x={x} y={y} width={panelW/7} height={rowH} fill={HOLIDAY_CELL_FILL} fillOpacity={HOLIDAY_CELL_OPACITY}/>}
-          <text x={x+panelW/14} y={y+rowH*.62} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(isHoliday?'700':'500')} fontSize={cSize(9)} fill={col===0||isHoliday?accent:'#445249'} letterSpacing={cTrack(cSize(9))}>{d}</text>
-          {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+panelW/14} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(600)} fontSize={hFont} fill="#7d7a74" letterSpacing={cTrack(hFont)}>{line}</text>)}
+          <text x={x+panelW/14} y={y+rowH*.62} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(isHoliday?'700':'500')} fontSize={cSize(9)} fill={col===0||isHoliday?accent:'#445249'} letterSpacing={cTrack(cSize(9))} {...cStyle}>{cCase(d)}</text>
+          {holiday&&holiday.lines.map((line,li)=><text key={line} x={x+panelW/14} y={hFirst+li*hFont*1.12} textAnchor="middle" fontFamily={fontBody} fontWeight={cWeight(600)} fontSize={hFont} fill="#7d7a74" letterSpacing={cTrack(hFont)} {...cStyle}>{cCase(line)}</text>)}
         </g>;
       })}
       </g>
@@ -1255,7 +1287,7 @@ export default function App(){
   }
 
   function resetTypography(){
-    setProject(p=>p?{...p,font:'default',titleFont:'default',contentFont:'default',titleScale:100,contentScale:100,titleWeight:0,contentWeight:0,titleSpacing:0,contentSpacing:0}:p);
+    setProject(p=>p?{...p,font:'default',titleFont:'default',contentFont:'default',titleScale:100,contentScale:100,titleWeight:0,contentWeight:0,titleSpacing:0,contentSpacing:0,titleCase:'original',contentCase:'original',titleItalic:false,contentItalic:false,titleUnderline:false,contentUnderline:false}:p);
   }
 
   function updateMonth(patch:Partial<MonthDesign>){
@@ -1499,15 +1531,19 @@ export default function App(){
               </div>
               <div className="typo-groups">
                 {([
-                  {key:'title',label:'Título',hint:'Año, mes y encabezados',font:project.titleFont,scale:project.titleScale,weight:project.titleWeight,spacing:project.titleSpacing},
-                  {key:'content',label:'Contenido',hint:'Días, semanas y notas',font:project.contentFont,scale:project.contentScale,weight:project.contentWeight,spacing:project.contentSpacing},
+                  {key:'title',label:'Título',hint:'Año, mes y encabezados',font:project.titleFont,scale:project.titleScale,weight:project.titleWeight,spacing:project.titleSpacing,textCase:project.titleCase||'original',italic:!!project.titleItalic,underline:!!project.titleUnderline},
+                  {key:'content',label:'Contenido',hint:'Días, semanas y notas',font:project.contentFont,scale:project.contentScale,weight:project.contentWeight,spacing:project.contentSpacing,textCase:project.contentCase||'original',italic:!!project.contentItalic,underline:!!project.contentUnderline},
                 ] as const).map(g=>{
                   const fontMeta=fontFor(g.font);
                   const previewFamily=g.key==='title'?fontMeta.heading:fontMeta.body;
+                  const previewText=g.textCase==='uppercase'?'AA':g.textCase==='lowercase'?'aa':'Aa';
                   const setFont=(id:string)=>update(g.key==='title'?'titleFont':'contentFont',id);
                   const setScale=(v:number)=>update(g.key==='title'?'titleScale':'contentScale',v);
                   const setWeight=(v:number)=>update(g.key==='title'?'titleWeight':'contentWeight',v);
                   const setSpacing=(v:number)=>update(g.key==='title'?'titleSpacing':'contentSpacing',v);
+                  const setCase=(v:TextCase)=>update(g.key==='title'?'titleCase':'contentCase',v);
+                  const setItalic=(v:boolean)=>update(g.key==='title'?'titleItalic':'contentItalic',v);
+                  const setUnderline=(v:boolean)=>update(g.key==='title'?'titleUnderline':'contentUnderline',v);
                   return (
                     <section key={g.key} className="typo-group" aria-label={`Tipografía de ${g.label.toLowerCase()}`}>
                       <div className="typo-group-head">
@@ -1515,15 +1551,15 @@ export default function App(){
                           <span className="typo-group-title">{g.label}</span>
                           <span className="typo-group-hint">{g.hint}</span>
                         </div>
-                        <span className="typo-group-preview" style={{fontFamily:previewFamily,fontWeight:g.weight||(g.key==='title'?700:500)}}>Aa</span>
+                        <span className="typo-group-preview" style={{fontFamily:previewFamily,fontWeight:g.weight||(g.key==='title'?700:500),fontStyle:g.italic?'italic':undefined,textDecoration:g.underline?'underline':undefined}}>{previewText}</span>
                       </div>
                       <label className="typo-select-field">
                         <span className="typo-mini-label">FUENTE</span>
                         <span className="cover-select-wrap">
-                          <select className="cover-font-select typo-font-select" aria-label={`Fuente de ${g.label.toLowerCase()}`} value={g.font} style={{fontFamily:fontMeta.body}} onChange={e=>setFont(e.target.value)}>
+                          <select className="cover-font-select typo-font-select" aria-label={`Fuente de ${g.label.toLowerCase()}`} value={g.font} style={{fontFamily:fontMeta.body,fontStyle:g.italic?'italic':undefined}} onChange={e=>setFont(e.target.value)}>
                             {FONT_OPTIONS.map(f=><option key={f.id} value={f.id} style={{fontFamily:f.body}}>{f.label}</option>)}
                           </select>
-                          <ChevronDown size={14}/>
+                          <ChevronDown size={16}/>
                         </span>
                       </label>
                       <div className="typo-controls">
@@ -1545,6 +1581,18 @@ export default function App(){
                           })}
                         </div>
                       </div>
+                      <div className="typo-style-field">
+                        <span className="typo-mini-label">MAYÚSCULAS / MINÚSCULAS</span>
+                        <div className="typo-case-row" role="radiogroup" aria-label={`Mayúsculas y minúsculas de ${g.label.toLowerCase()}`}>
+                          {TEXT_CASE_OPTIONS.map(([value,label])=>{
+                            return <button key={value} type="button" role="radio" aria-checked={g.textCase===value} className={g.textCase===value?'on':''} onClick={()=>setCase(value)}>{label}</button>;
+                          })}
+                        </div>
+                        <div className="typo-toggle-row">
+                          <button type="button" aria-pressed={g.italic} className={g.italic?'on':''} onClick={()=>setItalic(!g.italic)}><em>I</em> Cursiva</button>
+                          <button type="button" aria-pressed={g.underline} className={g.underline?'on':''} onClick={()=>setUnderline(!g.underline)}><u>U</u> Subrayado</button>
+                        </div>
+                      </div>
                     </section>
                   );
                 })}
@@ -1552,7 +1600,7 @@ export default function App(){
               <div className="typo-footer">
                 <button type="button" className="typo-reset" onClick={resetTypography}><RotateCcw size={14}/> Restablecer tipografía</button>
               </div>
-              <p className="tool-hint">Se aplica a los 12 meses y a la exportación en PDF. «Original» conserva el grosor propio de cada diseño.</p>
+              <p className="tool-hint">Se aplica a los 12 meses y a la exportación en PDF. «Original» conserva el grosor y las mayúsculas propias de cada diseño.</p>
             </div>}
           </div>
           <div className="header-tool-wrap">
