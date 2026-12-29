@@ -1460,14 +1460,163 @@ footer i {
   padding:10px 0 12px
 }
 .editor-popover-font {
-  width:336px;
-  padding:16px
+  width:348px;
+  padding:16px;
+  max-height:calc(100vh - 110px);
+  overflow-y:auto;
+  scrollbar-width:thin;
+  scrollbar-color:#d3dbd2 transparent
 }
 .editor-popover-layout {
   width:392px
 }
 .editor-popover-font .panel-head {
   padding-bottom:12px
+}
+.typo-groups {
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  margin-top:12px
+}
+.typo-group {
+  padding:10px 12px 12px;
+  border:1px solid #e5ece4;
+  border-radius:11px;
+  background:#fbfcfa
+}
+.typo-group-head {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:8px
+}
+.typo-group-head > div {
+  display:flex;
+  flex-direction:column;
+  gap:1px;
+  min-width:0
+}
+.typo-group-title {
+  font:700 13px Manrope;
+  color:#2d4739;
+  letter-spacing:-.1px
+}
+.typo-group-hint {
+  font:500 9.5px 'DM Sans';
+  color:#8c9a91
+}
+.typo-group-preview {
+  flex-shrink:0;
+  width:38px;
+  height:32px;
+  display:grid;
+  place-items:center;
+  border:1px solid #e0e8df;
+  border-radius:8px;
+  background:#fff;
+  color:#356d55;
+  font-size:19px;
+  line-height:1
+}
+.typo-select-field {
+  display:block
+}
+.typo-mini-label {
+  display:block;
+  font:700 8.5px Manrope;
+  letter-spacing:.6px;
+  color:#8c9690;
+  margin-bottom:4px
+}
+.typo-font-select {
+  height:34px;
+  font-size:12px
+}
+.typo-controls {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
+  margin-top:10px
+}
+.typo-range {
+  display:block;
+  color:#7f8c84;
+  font-size:9.5px;
+  font-weight:600
+}
+.typo-range > span {
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:6px
+}
+.typo-range strong {
+  color:#598067;
+  font-weight:700;
+  white-space:nowrap
+}
+.typo-range input {
+  display:block;
+  width:100%;
+  height:14px;
+  margin:4px 0 0;
+  accent-color:#568163
+}
+.typo-weight-field {
+  margin-top:10px
+}
+.typo-weight-row {
+  display:flex;
+  gap:4px
+}
+.typo-weight-row button {
+  flex:1;
+  min-width:0;
+  height:27px;
+  border:1px solid #e6e9e3;
+  border-radius:6px;
+  background:#fff;
+  color:#74817a;
+  font:600 9px 'DM Sans';
+  padding:0 2px;
+  cursor:pointer;
+  transition:border-color .15s,background .15s,color .15s
+}
+.typo-weight-row button:hover {
+  border-color:#b8cdbb;
+  background:#f8fbf7
+}
+.typo-weight-row button.on {
+  border-color:#a7c2ac;
+  background:#f0f6ef;
+  color:#356d55
+}
+.typo-footer {
+  margin-top:10px
+}
+.typo-reset {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  width:100%;
+  height:32px;
+  border:1px solid #e6e9e3;
+  border-radius:8px;
+  background:#fafbf9;
+  color:#5f7467;
+  font:600 10.5px 'DM Sans';
+  cursor:pointer;
+  transition:background .15s,border-color .15s
+}
+.typo-reset:hover {
+  background:#f0f4ee;
+  border-color:#d4e1d2
+}
+.editor-popover-font .tool-hint {
+  margin-top:9px
 }
 .font-menu-inline {
   margin-top:10px;
