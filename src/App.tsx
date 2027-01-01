@@ -3,13 +3,13 @@ import { Download, ImagePlus, Image as ImageIcon, RotateCcw, CalendarDays, Chevr
 import { MONTHS, WEEKDAYS, monthCells, parseHolidayList, DEFAULT_HOLIDAYS_TEXT } from './calendar';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
-type MonthDesign={color:string; image:string|null; imageX:number; imageY:number; notes:string; accent:string};
+type MonthDesign={color:string; image:string|null; imageX:number; imageY:number; imageScale:number; notes:string; accent:string};
 type CoverLayer={
   id:string; type:'image'|'text'; x:number; y:number; face:'top'|'bottom'; role?:'year'; flipX?:boolean; flipY?:boolean;
   src:string|null; w:number; aspect:number; opacity:number; radius:number;
   text:string; font:string; size:number; color:string; weight:number; align:'left'|'center'|'right'; rotation:number;
 };
-type CoverDesign={background:string; image:string|null; layers:CoverLayer[]};
+type CoverDesign={background:string; image:string|null; imageScale:number; layers:CoverLayer[]};
 type TextCase='original'|'uppercase'|'lowercase'|'capitalize';
 const TEXT_CASE_OPTIONS:readonly [TextCase,string][]=[['original','Original'],['uppercase','MAYÚSCULAS'],['lowercase','minúsculas'],['capitalize','Capitalizar']];
 function applyTextCase(text:string|number,mode:TextCase){
@@ -20,7 +20,7 @@ function applyTextCase(text:string|number,mode:TextCase){
   return value;
 }
 type CalendarKind='bound'|'single';
-type Project={kind:CalendarKind; year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;perforation:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'|'illustrated'; font:string; titleFont:string; contentFont:string; titleScale:number; contentScale:number; titleWeight:number; contentWeight:number; titleSpacing:number; contentSpacing:number; titleCase:TextCase; contentCase:TextCase; titleItalic:boolean; contentItalic:boolean; titleUnderline:boolean; contentUnderline:boolean; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign; sheetImage:string|null; sheetImageOpacity:number; sheetWidth:number; sheetHeight:number; sheetPadding:number; sheetYearLayer:boolean; sheetLayers:CoverLayer[]};
+type Project={kind:CalendarKind; year:number; orientation:'portrait'|'landscape'; width:number;height:number; margin:number;gap:number; cut:boolean;perforation:boolean;centerOnSheet:boolean;photoHeight:number; calendarPadding:number; containerPadding:number; titleStrokeColor:string; titleStrokeWidth:number; holidaysText:string; layout:'notes-grid'|'photo-header'|'photo-classic'|'school-banner'|'festive'|'illustrated'; font:string; titleFont:string; contentFont:string; titleScale:number; contentScale:number; titleWeight:number; contentWeight:number; titleSpacing:number; contentSpacing:number; titleCase:TextCase; contentCase:TextCase; titleItalic:boolean; contentItalic:boolean; titleUnderline:boolean; contentUnderline:boolean; accentPalette:string; designs:MonthDesign[]; cover:CoverDesign; sheetImage:string|null; sheetImageOpacity:number; sheetWidth:number; sheetHeight:number; sheetPadding:number; sheetYearLayer:boolean; sheetLayers:CoverLayer[]};
 const TOTAL_ITEMS=13;
 type FontOption={id:string;label:string;category:string;body:string;heading:string};
 const familyFont=(id:string,label=id,category='Display'):FontOption=>({id,label,category,body:`'${id}', 'DM Sans', sans-serif`,heading:`'${id}', Manrope, 'DM Sans', sans-serif`});
@@ -59,7 +59,7 @@ const HOLIDAY_CELL_OPACITY=0.12;
 // 1 cm reservado en la parte superior de cada hoja A4 para el área de perforado.
 const PERFORATION_TOP_MM=10;
 const designKey=(id:string)=>`mundo-inicial.calendar.v2.design.${id}`;
-const freshCover=():CoverDesign=>({background:'#fffdf7',image:null,layers:[]});
+const freshCover=():CoverDesign=>({background:'#fffdf7',image:null,imageScale:100,layers:[]});
 const freshLayer=(type:'image'|'text'):CoverLayer=>({
   id:`l-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`,
   type,x:50,y:50,face:'top',src:null,w:62,aspect:1,opacity:1,radius:type==='image'?6:0,
@@ -72,7 +72,7 @@ const YEAR_LAYER_X=20.9,YEAR_LAYER_Y=8.6,YEAR_LAYER_SIZE=20.2;
 // para que quede en el mismo sitio de la hoja que el de la cara inferior.
 const YEAR_LAYER_POS={top:{x:YEAR_LAYER_X,y:YEAR_LAYER_Y},bottom:{x:26.4,y:46.1}};
 const freshYearLayer=(year:number,face:'top'|'bottom'='top'):CoverLayer=>({...freshLayer('text'),role:'year',face,x:YEAR_LAYER_POS[face].x,y:YEAR_LAYER_POS[face].y,size:YEAR_LAYER_SIZE,weight:800,color:'#5697d2',text:String(year)});
-const fresh=(year=new Date().getFullYear(),kind:CalendarKind='bound'):Project=>({kind,year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,perforation:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',titleFont:'default',contentFont:'default',titleScale:100,contentScale:100,titleWeight:0,contentWeight:0,titleSpacing:0,contentSpacing:0,titleCase:'original',contentCase:'original',titleItalic:false,contentItalic:false,titleUnderline:false,contentUnderline:false,accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:DEFAULT_MONTH_COLOR,image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,notes:'Nota:',accent:'#5697d2'})),cover:freshCover(),sheetImage:null,sheetImageOpacity:100,sheetWidth:170,sheetHeight:283,sheetPadding:0,sheetYearLayer:true,sheetLayers:kind==='single'?[freshYearLayer(year,'top'),freshYearLayer(year,'bottom')]:[]});
+const fresh=(year=new Date().getFullYear(),kind:CalendarKind='bound'):Project=>({kind,year,orientation:'portrait',width:100,height:110,margin:10,gap:5,cut:true,perforation:true,centerOnSheet:true,photoHeight:130,calendarPadding:0,containerPadding:0,titleStrokeColor:'#27362c',titleStrokeWidth:0,holidaysText:DEFAULT_HOLIDAYS_TEXT,layout:'notes-grid',font:'default',titleFont:'default',contentFont:'default',titleScale:100,contentScale:100,titleWeight:0,contentWeight:0,titleSpacing:0,contentSpacing:0,titleCase:'original',contentCase:'original',titleItalic:false,contentItalic:false,titleUnderline:false,contentUnderline:false,accentPalette:'manual',designs:MONTHS.map((_,i)=>({color:DEFAULT_MONTH_COLOR,image:i===0?DEFAULT_IMAGE:null,imageX:50,imageY:i===0?0:50,imageScale:100,notes:'Nota:',accent:'#5697d2'})),cover:freshCover(),sheetImage:null,sheetImageOpacity:100,sheetWidth:170,sheetHeight:283,sheetPadding:0,sheetYearLayer:true,sheetLayers:kind==='single'?[freshYearLayer(year,'top'),freshYearLayer(year,'bottom')]:[]});
 function newId(){return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`}
 function clampNum(value:unknown,fallback:number,min:number,max:number){
   const n=Number(value);
@@ -129,10 +129,13 @@ function normalizeCover(raw:unknown):CoverDesign{
   const base=freshCover();
   if(!raw||typeof raw!=='object')return base;
   const v=raw as Partial<CoverDesign>;
-  return {background:typeof v.background==='string'?v.background:base.background,image:typeof v.image==='string'?v.image:null,layers:normalizeLayers(v.layers)};
+  return {background:typeof v.background==='string'?v.background:base.background,image:typeof v.image==='string'?v.image:null,imageScale:clampNum(v.imageScale,100,50,200),layers:normalizeLayers(v.layers)};
 }
+const imageAspectCache=new Map<string,number>();
 function loadImageAspect(src:string):Promise<number>{
-  return new Promise(resolve=>{const img=new window.Image();img.onload=()=>resolve(img.naturalWidth&&img.naturalHeight?img.naturalWidth/img.naturalHeight:1);img.onerror=()=>resolve(1);img.src=src});
+  const cached=imageAspectCache.get(src);
+  if(cached)return Promise.resolve(cached);
+  return new Promise(resolve=>{const img=new window.Image();img.onload=()=>{const aspect=img.naturalWidth&&img.naturalHeight?img.naturalWidth/img.naturalHeight:1;imageAspectCache.set(src,aspect);resolve(aspect)};img.onerror=()=>resolve(1);img.src=src});
 }
 function parseProject(raw:string|null,year:number):Project{
   try{
@@ -153,6 +156,8 @@ function parseProject(raw:string|null,year:number):Project{
         photoHeight:legacyDefault?base.photoHeight:Math.max(60,Math.min(180,Number(v.photoHeight??v.designs[0]?.photoHeight??base.photoHeight))),
         calendarPadding:clampNum(v.calendarPadding,0,0,20),
         containerPadding:clampNum(v.containerPadding,0,0,20),
+        titleStrokeColor:typeof v.titleStrokeColor==='string'&&v.titleStrokeColor?v.titleStrokeColor:base.titleStrokeColor,
+        titleStrokeWidth:clampNum(v.titleStrokeWidth,base.titleStrokeWidth,0,4),
         holidaysText:typeof v.holidaysText==='string'?v.holidaysText:base.holidaysText,
         perforation:v.perforation!==false,
         centerOnSheet:v.centerOnSheet!==false,
@@ -191,7 +196,7 @@ function parseProject(raw:string|null,year:number):Project{
         })(),
         designs:v.designs.map((d:Partial<MonthDesign>,i:number)=>{
           const rawImage=d.image?.startsWith('/')?d.image:(i===0?DEFAULT_IMAGE:null);
-          const merged={...base.designs[i],...d,image:rawImage==='/Enero.png'?DEFAULT_IMAGE:rawImage};
+          const merged={...base.designs[i],...d,image:rawImage==='/Enero.png'?DEFAULT_IMAGE:rawImage,imageScale:clampNum(d.imageScale,100,50,200)};
           if(merged.image===DEFAULT_IMAGE&&Number(d.imageX)===50&&Number(d.imageY)===50)merged.imageY=0;
           return merged;
         }),
@@ -654,7 +659,11 @@ function Cover({project,cover,small=false,selectedLayerId,onSelectLayer,onMoveLa
   return (
     <svg ref={svgRef} className={'calendar-svg cover-svg'+(small?' small':'')} viewBox={`0 0 400 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={`Portada ${project.year}`} style={interactive?{touchAction:'none'}:undefined} onPointerMove={onPointerMove} onPointerUp={endPointer} onPointerCancel={endPointer}>
       <rect width="400" height={viewHeight} fill={cover.background}/>
-      {cover.image&&<image href={cover.image} x="0" y="0" width="400" height={viewHeight} preserveAspectRatio="xMidYMid slice"/>}
+      {cover.image&&(()=>{
+        const scale=clampNum(cover.imageScale,100,50,200)/100;
+        const imageW=400*scale,imageH=viewHeight*scale;
+        return <image href={cover.image} x={(400-imageW)/2} y={(viewHeight-imageH)/2} width={imageW} height={imageH} preserveAspectRatio="xMidYMid slice"/>;
+      })()}
       {cover.layers.map((layer,index)=>{
         const cx=layer.x/100*400,cy=layer.y/100*viewHeight;
         const selected=interactive&&selectedLayerId===layer.id;
@@ -706,6 +715,29 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
   const viewHeight=400*Math.max(1,project.height)/Math.max(1,project.width);
   const photoRatio=Math.max(60,Math.min(180,project.photoHeight))/300;
   const photoH=viewHeight*photoRatio;
+  const backgroundImageScale=clampNum(design.imageScale,100,50,200)/100;
+  const photoSrc=design.image;
+  const [photoAspect,setPhotoAspect]=useState(()=>photoSrc?imageAspectCache.get(photoSrc)||0:0);
+  useEffect(()=>{
+    let alive=true;
+    if(!photoSrc){setPhotoAspect(0);return}
+    const cached=imageAspectCache.get(photoSrc);
+    if(cached){setPhotoAspect(cached);return}
+    loadImageAspect(photoSrc).then(aspect=>{if(alive)setPhotoAspect(aspect)});
+    return()=>{alive=false};
+  },[photoSrc]);
+  // Calcula el background-size real de la imagen: a 100% usa cover y, con otro valor,
+  // escala las dimensiones de la imagen manteniendo fijo el contenedor.
+  const backgroundImageSize=(containerW:number,containerH:number)=>{
+    if(Math.abs(backgroundImageScale-1)<1e-4)return 'cover';
+    const aspect=photoAspect>0?photoAspect:containerW/Math.max(1,containerH);
+    const coverW=Math.max(containerW,containerH*aspect);
+    const width=coverW*backgroundImageScale/containerW*100;
+    const height=coverW/aspect*backgroundImageScale/containerH*100;
+    return `${width.toFixed(3)}% ${height.toFixed(3)}%`;
+  };
+  const titleStrokeWidth=clampNum(project.titleStrokeWidth,0,0,4);
+  const titleStrokeColor=project.titleStrokeColor||'#27362c';
   const accent=design.accent||'#5697d2';
   // Dos grupos tipográficos independientes: título (año, mes y encabezados) y contenido (días, semanas, notas).
   const fontHeading=fontFor(project.titleFont).heading;
@@ -727,7 +759,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
   const contentCaseMode:TextCase=project.contentCase||'original';
   const tCase=(text:string|number)=>applyTextCase(text,titleCaseMode);
   const cCase=(text:string|number)=>applyTextCase(text,contentCaseMode);
-  const tStyle:{fontStyle?:'italic';textDecoration?:'underline'}={fontStyle:project.titleItalic?'italic':undefined,textDecoration:project.titleUnderline?'underline':undefined};
+  const tStyle:{fontStyle?:'italic';textDecoration?:'underline';stroke?:string;strokeWidth?:number;strokeLinejoin?:'round';strokeOpacity?:number;paintOrder?:'stroke'}={fontStyle:project.titleItalic?'italic':undefined,textDecoration:project.titleUnderline?'underline':undefined,...(titleStrokeWidth>0?{stroke:titleStrokeColor,strokeWidth:titleStrokeWidth,strokeLinejoin:'round' as const,strokeOpacity:1,paintOrder:'stroke' as const}:{})};
   const cStyle:{fontStyle?:'italic';textDecoration?:'underline'}={fontStyle:project.contentItalic?'italic':undefined,textDecoration:project.contentUnderline?'underline':undefined};
   const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
   // Padding (en mm) aplicado solo al área del calendario debajo de la fotografía; la foto y la portada no se modifican.
@@ -754,7 +786,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
   const vb=`${round3(-cPad)||0} ${round3(-cPadY)||0} ${round3(400+cPad*2)} ${round3(viewHeight+cPadY*2)}`;
   const bgX=round3(-cPad)||0,bgY=round3(-cPadY)||0,bgW=round3(400+cPad*2),bgH=round3(viewHeight+cPadY*2);
   const photo=design.image
-    ?<foreignObject x="0" y="0" width="400" height={photoH}><div style={{width:'100%',height:'100%',backgroundImage:`url("${design.image}")`,backgroundSize:'cover',backgroundPosition:`${design.imageX}% ${design.imageY}%`}}/></foreignObject>
+    ?<foreignObject x="0" y="0" width="400" height={photoH} style={{overflow:'hidden'}}><div style={{width:'100%',height:'100%',backgroundImage:`url("${design.image}")`,backgroundSize:backgroundImageSize(400,photoH),backgroundRepeat:'no-repeat',backgroundPosition:`${design.imageX}% ${design.imageY}%`}}/></foreignObject>
     :<rect x="0" y="0" width="400" height={photoH} fill="#e8edf0"/>;
   if(project.layout==='notes-grid'){
     const lower=viewHeight-photoH;
@@ -1056,7 +1088,7 @@ function Calendar({project,month,design,small=false}:{project:Project;month:numb
         <g clipPath={`url(#${photoClipId})`}>
           <rect x={innerX} y={innerY} width={innerW} height={innerH} fill={tintHex(primary,.18)}/>
           {design.image
-            ?<g transform={`translate(${innerX} ${innerY})`}><foreignObject x="0" y="0" width={innerW} height={innerH}><div style={{width:'100%',height:'100%',backgroundImage:`url("${design.image}")`,backgroundSize:'cover',backgroundPosition:`${design.imageX}% ${design.imageY}%`}}/></foreignObject></g>
+            ?<g transform={`translate(${innerX} ${innerY})`}><foreignObject x="0" y="0" width={innerW} height={innerH} style={{overflow:'hidden'}}><div style={{width:'100%',height:'100%',backgroundImage:`url("${design.image}")`,backgroundSize:backgroundImageSize(innerW,innerH),backgroundRepeat:'no-repeat',backgroundPosition:`${design.imageX}% ${design.imageY}%`}}/></foreignObject></g>
             :<g fill={tintHex(primary,.4)}><circle cx={innerX+innerW*.68} cy={innerY+innerH*.2} r={innerW*.11}/><path d={`M ${innerX} ${innerY+innerH} L ${innerX+innerW*.34} ${innerY+innerH*.5} L ${innerX+innerW*.58} ${innerY+innerH*.74} L ${innerX+innerW*.78} ${innerY+innerH*.56} L ${innerX+innerW} ${innerY+innerH} Z`}/></g>}
         </g>
         {/* Tabla del mes (lunes primero, sin sombra) */}
@@ -1179,11 +1211,13 @@ function SingleSheet({project,small=false,face='both',selectedLayerId,onSelectLa
   const contentWeight=Number(project.contentWeight)||0;
   const titleSpacing=clampNum(project.titleSpacing,0,-0.05,0.2);
   const contentSpacing=clampNum(project.contentSpacing,0,-0.05,0.15);
+  const titleStrokeWidth=clampNum(project.titleStrokeWidth,0,0,4);
+  const titleStrokeColor=project.titleStrokeColor||'#27362c';
   const titleCaseMode:TextCase=project.titleCase||'original';
   const contentCaseMode:TextCase=project.contentCase||'original';
   const tCase=(text:string|number)=>applyTextCase(text,titleCaseMode);
   const cCase=(text:string|number)=>applyTextCase(text,contentCaseMode);
-  const tStyle:{fontStyle?:'italic';textDecoration?:'underline'}={fontStyle:project.titleItalic?'italic':undefined,textDecoration:project.titleUnderline?'underline':undefined};
+  const tStyle:{fontStyle?:'italic';textDecoration?:'underline';stroke?:string;strokeWidth?:number;strokeLinejoin?:'round';strokeOpacity?:number;paintOrder?:'stroke'}={fontStyle:project.titleItalic?'italic':undefined,textDecoration:project.titleUnderline?'underline':undefined,...(titleStrokeWidth>0?{stroke:titleStrokeColor,strokeWidth:titleStrokeWidth,strokeLinejoin:'round' as const,strokeOpacity:1,paintOrder:'stroke' as const}:{})};
   const cStyle:{fontStyle?:'italic';textDecoration?:'underline'}={fontStyle:project.contentItalic?'italic':undefined,textDecoration:project.contentUnderline?'underline':undefined};
   const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
   const sheetBg=project.designs[0]?.color||DEFAULT_MONTH_COLOR;
@@ -1697,7 +1731,7 @@ export default function App(){
   }
 
   function resetTypography(){
-    setProject(p=>p?{...p,font:'default',titleFont:'default',contentFont:'default',titleScale:100,contentScale:100,titleWeight:0,contentWeight:0,titleSpacing:0,contentSpacing:0,titleCase:'original',contentCase:'original',titleItalic:false,contentItalic:false,titleUnderline:false,contentUnderline:false}:p);
+    setProject(p=>p?{...p,font:'default',titleFont:'default',contentFont:'default',titleScale:100,contentScale:100,titleWeight:0,contentWeight:0,titleSpacing:0,contentSpacing:0,titleCase:'original',contentCase:'original',titleItalic:false,contentItalic:false,titleUnderline:false,contentUnderline:false,titleStrokeColor:'#27362c',titleStrokeWidth:0}:p);
   }
 
   function updateMonth(patch:Partial<MonthDesign>){
@@ -2064,6 +2098,18 @@ export default function App(){
                           <button type="button" aria-pressed={g.underline} className={g.underline?'on':''} onClick={()=>setUnderline(!g.underline)}><u>U</u> Subrayado</button>
                         </div>
                       </div>
+                      {g.key==='title'&&<div className="typo-stroke-field">
+                        <span className="typo-mini-label">BORDE DEL TEXTO</span>
+                        <div className="typo-stroke-row">
+                          <label className="typo-stroke-color">COLOR
+                            <div className="accent-input"><input type="color" aria-label="Color del borde del texto del título" value={project.titleStrokeColor||'#27362c'} onChange={e=>update('titleStrokeColor',e.target.value)}/><span>{(project.titleStrokeColor||'#27362c').toUpperCase()}</span></div>
+                          </label>
+                          <label className="typo-range">
+                            <span>Grosor <strong>{clampNum(project.titleStrokeWidth,0,0,4).toFixed(1)}</strong></span>
+                            <input type="range" min="0" max="4" step="0.1" value={clampNum(project.titleStrokeWidth,0,0,4)} aria-label="Grosor del borde del texto del título" onChange={e=>update('titleStrokeWidth',Number(e.target.value))}/>
+                          </label>
+                        </div>
+                      </div>}
                     </section>
                   );
                 })}
@@ -2410,8 +2456,11 @@ export default function App(){
                 <input type="file" accept="image/*" onChange={e=>{void uploadCoverBackground(e.target.files?.[0]);e.target.value=''}}/>
                 <Upload size={16}/><span>{project.cover.image?'Cambiar imagen de fondo':'Subir imagen de fondo'}</span>
               </label>
-              {project.cover.image&&<button type="button" className="cover-bg-remove" onClick={()=>{void removeCoverBackground()}}><Trash2 size={14}/> Quitar imagen</button>}
-              <p className="tool-hint">La imagen se ajusta para cubrir toda la portada, detrás de las capas.</p>
+              {project.cover.image&&<>
+                <button type="button" className="cover-bg-remove" onClick={()=>{void removeCoverBackground()}}><Trash2 size={14}/> Quitar imagen</button>
+                <label className="cover-slider"><span>Tamaño de la imagen de fondo <strong>{Math.round(clampNum(project.cover.imageScale,100,50,200))}%</strong></span><input type="range" min="50" max="200" step="5" aria-label="Tamaño de la imagen de fondo de la portada" value={clampNum(project.cover.imageScale,100,50,200)} onChange={e=>updateCover({imageScale:Number(e.target.value)})}/></label>
+              </>}
+              <p className="tool-hint">La imagen se ajusta para cubrir toda la portada, detrás de las capas. El tamaño permite ampliarla o reducirla dejando ver el color de fondo.</p>
               <div className="section-label cover-color-sub"><Palette size={13}/> COLOR DE FONDO</div>
               <div className="color-row panel-color-row">
                 <label>Elige un color</label>
@@ -2434,8 +2483,9 @@ export default function App(){
               {d.image&&<div className="photo-position">
                 <label><span>Posición horizontal <strong>{d.imageX}%</strong></span><input type="range" min="0" max="100" value={d.imageX} onChange={e=>updateMonth({imageX:Number(e.target.value)})}/></label>
                 <label><span>Posición vertical <strong>{d.imageY}%</strong></span><input type="range" min="0" max="100" value={d.imageY} onChange={e=>updateMonth({imageY:Number(e.target.value)})}/></label>
+                <label><span>Tamaño de la imagen <strong>{Math.round(clampNum(d.imageScale,100,50,200))}%</strong></span><input type="range" min="50" max="200" step="5" aria-label="Tamaño de la imagen" value={clampNum(d.imageScale,100,50,200)} onChange={e=>updateMonth({imageScale:Number(e.target.value)})}/></label>
               </div>}
-              <p className="tool-hint">La fotografía y su posición se aplican solo a {MONTHS[active]}.</p>
+              <p className="tool-hint">La fotografía, su posición y tamaño se aplican solo a {MONTHS[active]}.</p>
             </div>}
 
             {tool==='color'&&!isCover&&<div className="setting-block">

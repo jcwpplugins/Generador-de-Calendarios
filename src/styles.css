@@ -1659,6 +1659,25 @@ footer i {
   margin:4px 0 0;
   accent-color:#568163
 }
+.typo-stroke-field {
+  margin-top:10px
+}
+.typo-stroke-row {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
+  align-items:end
+}
+.typo-stroke-color {
+  display:block;
+  color:#7f8c84;
+  font-size:9.5px;
+  font-weight:600
+}
+.typo-stroke-color .accent-input {
+  height:29px;
+  margin-top:4px
+}
 .typo-weight-field {
   margin-top:10px
 }
